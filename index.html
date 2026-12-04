@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CSP-viz · Culturally Significant Plants Network</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="viewport" aria-label="3D plant connections graph"></div>
+
+      <header class="hud">
+        <div class="hud__brand">
+          <h1 class="hud__title">Culturally Significant Plants</h1>
+          <span id="hf-status" class="status-pill status-pill--loading">Checking data…</span>
+        </div>
+
+        <div class="hud__controls">
+          <label class="search-box" aria-label="Search plants">
+            <input
+              id="search-input"
+              type="search"
+              placeholder="Search plant, symbol, or family…"
+              autocomplete="off"
+            />
+          </label>
+          <div id="edge-filters" class="filter-pills" role="group" aria-label="Edge types"></div>
+          <button id="reset-view" class="btn-ghost" type="button">Reset view</button>
+        </div>
+      </header>
+
+      <aside id="plant-panel" class="panel panel--empty" aria-live="polite">
+        <div class="panel__placeholder">
+          <p class="panel__eyebrow">3D Ethnobotanical Graph</p>
+          <p class="panel__hint">
+            Drag to orbit, scroll to zoom, and click any plant node to inspect its connections and
+            documented uses.
+          </p>
+        </div>
+        <div id="panel-content" class="panel__content" hidden></div>
+      </aside>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
