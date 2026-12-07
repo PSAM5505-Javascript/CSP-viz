@@ -1,8 +1,21 @@
 import { EDGE_KINDS } from "../config.js";
 import { fetchPlantUses } from "../api/hfClient.js";
 
-export function createPanel({ onFilterChange, onSearch, onReset, onJumpToPlant }) {
+const SET_OPTIONS = [
+  { id: "gold", label: "Gold 1 (15)" },
+  { id: "gold12", label: "Gold 1+2 (30)" },
+  { id: "all", label: "All" },
+];
+
+export function createPanel({
+  onFilterChange,
+  onSetChange,
+  onSearch,
+  onReset,
+  onJumpToPlant,
+}) {
   const statusEl = document.getElementById("hf-status");
+  const setFiltersEl = document.getElementById("set-filters");
   const filtersEl = document.getElementById("edge-filters");
   const searchEl = document.getElementById("search-input");
   const resetEl = document.getElementById("reset-view");
@@ -33,6 +46,25 @@ export function createPanel({ onFilterChange, onSearch, onReset, onJumpToPlant }
     onSearch("");
     onReset();
   });
+
+  function initSetSelector(hasSets, activeSetId = "gold") {
+    setFiltersEl.innerHTML = "";
+    setFiltersEl.hidden = !hasSets;
+    if (!hasSets) return;
+
+    for (const opt of SET_OPTIONS) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `filter-pill${opt.id === activeSetId ? " is-active" : ""}`;
+      btn.textContent = opt.label;
+      btn.addEventListener("click", () => {
+        for (const child of setFiltersEl.children) child.classList.remove("is-active");
+        btn.classList.add("is-active");
+        onSetChange(opt.id);
+      });
+      setFiltersEl.appendChild(btn);
+    }
+  }
 
   function setStatus(mode, text) {
     statusEl.className = `status-pill status-pill--${mode}`;
@@ -123,5 +155,5 @@ export function createPanel({ onFilterChange, onSearch, onReset, onJumpToPlant }
     }
   }
 
-  return { setStatus, showPlant };
+  return { initSetSelector, setStatus, showPlant };
 }

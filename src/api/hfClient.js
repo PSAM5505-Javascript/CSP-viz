@@ -85,21 +85,33 @@ function authHeaders() {
 
 /**
  * Fetch the pre-exported graph.json snapshot from the Hugging Face Dataset repo.
- * Falls back cleanly to a 5-plant demo graph until the HF dataset is published.
+ * Falls back to a local gold_graph.json in VITE_RENDERS_BASE_URL, then to the 5-plant demo graph.
  */
 export async function fetchGraphSnapshot() {
-  const url = `${CONFIG.hfHubBase}/${CONFIG.hfDataset}/resolve/main/graph.json`;
+  const hfUrl = `${CONFIG.hfHubBase}/${CONFIG.hfDataset}/resolve/main/graph.json`;
   try {
-    const res = await fetch(url, { headers: authHeaders() });
+    const res = await fetch(hfUrl, { headers: authHeaders() });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     if (!Array.isArray(data.plants) || !Array.isArray(data.edges)) {
       throw new Error("Invalid graph.json shape");
     }
     return { ...data, source: "huggingface" };
-  } catch (err) {
-    console.info(`[hfClient] Using local demo graph (${err.message})`);
-    return DEMO_GRAPH;
+  } catch (hfErr) {
+    const localUrl = `${CONFIG.rendersBaseUrl.replace(/\/+$/, "")}/gold_graph.json`;
+    try {
+      const res = await fetch(localUrl);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!Array.isArray(data.plants) || !Array.isArray(data.edges)) {
+        throw new Error("Invalid gold_graph.json shape");
+      }
+      console.info(`[hfClient] Using local gold_graph.json (${hfErr.message})`);
+      return { ...data, source: "local" };
+    } catch (localErr) {
+      console.info(`[hfClient] Using local demo graph (${localErr.message})`);
+      return DEMO_GRAPH;
+    }
   }
 }
 

@@ -165,6 +165,12 @@ body,
     opacity: 0.45;
     background: transparent;
   }
+
+  &.is-active {
+    background: $ink;
+    color: $surface-solid;
+    border-color: $ink;
+  }
 }
 
 .panel {

@@ -4,6 +4,8 @@ import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer
 import { EDGE_KINDS } from "../config.js";
 import { pixel } from "./looks.js";
 
+const NODE_HEIGHT = 1.05;
+
 export class GraphScene {
   constructor(container, { onSelect } = {}) {
     this.container = container;
@@ -70,14 +72,24 @@ export class GraphScene {
   }
 
   setGraph(plants, edges, positions) {
+    for (const node of this.nodes.values()) {
+      if (node.model) node.holder.remove(node.model);
+    }
     this._clearGroup(this.nodeGroup);
     this._clearGroup(this.edgeGroup);
     this._clearLabels();
     this.nodes.clear();
     this.edges = edges;
+    this.selectedSym = null;
 
-    const markerGeo = new THREE.SphereGeometry(0.24, 18, 14);
-    const ringGeo = new THREE.RingGeometry(0.32, 0.37, 28);
+    const markerGeo = new THREE.SphereGeometry(0.22, 18, 14);
+    const hitGeo = new THREE.SphereGeometry(0.55, 10, 8);
+    const hitMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const ringGeo = new THREE.RingGeometry(0.34, 0.4, 28);
 
     for (const plant of plants) {
       const pos = positions.get(plant.sym) || { x: 0, y: 0, z: 0 };
@@ -90,7 +102,9 @@ export class GraphScene {
         roughness: 0.72,
       });
       const marker = new THREE.Mesh(markerGeo, markerMat);
-      marker.userData.sym = plant.sym;
+
+      const hit = new THREE.Mesh(hitGeo, hitMat);
+      hit.userData.sym = plant.sym;
 
       const ringMat = new THREE.MeshBasicMaterial({
         color: "#2a2620",
@@ -100,31 +114,53 @@ export class GraphScene {
       });
       const ring = new THREE.Mesh(ringGeo, ringMat);
       ring.rotation.x = -Math.PI / 2;
+      ring.position.y = -NODE_HEIGHT * 0.35;
 
       const tagEl = document.createElement("div");
       tagEl.className = "edge-label";
       tagEl.textContent = plant.sym;
       const tag = new CSS2DObject(tagEl);
-      tag.position.set(0, 0.42, 0);
+      tag.position.set(0, NODE_HEIGHT * 0.74, 0);
 
-      holder.add(marker, ring, tag);
+      holder.add(marker, hit, ring, tag);
       this.nodeGroup.add(holder);
-      this.nodes.set(plant.sym, { plant, holder, marker, ring, model: null });
+      this.nodes.set(plant.sym, { plant, holder, marker, hit, ring, tagEl, model: null });
     }
 
     this._rebuildEdges();
   }
 
   /**
-   * Swap a placeholder marker for a loaded Three.js plant group once a .glb render finishes loading.
+   * Swap a placeholder marker for a loaded Three.js plant group, normalized by bbox/scope
+   * so large trees and small herbs read at a consistent scale in 3D graph space.
    */
-  setNodeModel(sym, modelGroup) {
+  setNodeModel(sym, modelGroup, entry = null) {
     const node = this.nodes.get(sym);
     if (!node) return;
     if (node.model) node.holder.remove(node.model);
+
+    const pivot = new THREE.Group();
+    pivot.add(modelGroup);
+
+    if (entry?.bbox) {
+      const [min, max] = entry.bbox;
+      const dx = max[0] - min[0];
+      const dy = max[1] - min[1];
+      const dz = max[2] - min[2];
+      const across = (dx + dz) / Math.SQRT2;
+      const scale = NODE_HEIGHT / Math.max(0.05, dy, across / 1.3);
+      const foot = entry.scope === "plant" ? 0 : min[1];
+      pivot.scale.setScalar(scale);
+      pivot.position.set(
+        (-(min[0] + max[0]) / 2) * scale,
+        -foot * scale - NODE_HEIGHT * 0.35,
+        (-(min[2] + max[2]) / 2) * scale
+      );
+    }
+
     node.marker.visible = false;
-    node.model = modelGroup;
-    node.holder.add(modelGroup);
+    node.model = pivot;
+    node.holder.add(pivot);
   }
 
   setVisibleKinds(kinds) {
@@ -134,12 +170,13 @@ export class GraphScene {
 
   setSearchQuery(query) {
     this.searchQuery = query.trim().toLowerCase();
-    for (const { plant, marker } of this.nodes.values()) {
+    for (const { plant, marker, tagEl } of this.nodes.values()) {
       const hay =
         `${plant.sym} ${plant.scientific_name || ""} ${plant.common_name || ""} ${plant.family || ""}`.toLowerCase();
       const match = !this.searchQuery || hay.includes(this.searchQuery);
       marker.material.opacity = match ? 1 : 0.2;
       marker.material.transparent = !match;
+      tagEl.style.opacity = match ? "1" : "0.35";
     }
   }
 
@@ -148,6 +185,7 @@ export class GraphScene {
     for (const [key, node] of this.nodes.entries()) {
       const selected = key === sym;
       node.ring.material.opacity = selected ? 0.9 : 0.25;
+      node.ring.material.color.set(selected ? "#a65437" : "#2a2620");
       node.ring.scale.setScalar(selected ? 1.45 : 1);
       node.marker.material.color.set(selected ? "#a65437" : "#4c6b48");
     }
@@ -197,7 +235,10 @@ export class GraphScene {
         el.className = "edge-label";
         el.textContent = edge.label;
         const obj = new CSS2DObject(el);
-        obj.position.copy(fromNode.holder.position).add(toNode.holder.position).multiplyScalar(0.5);
+        obj.position
+          .copy(fromNode.holder.position)
+          .add(toNode.holder.position)
+          .multiplyScalar(0.5);
         this.labelGroup.add(obj);
       }
     }
@@ -209,7 +250,7 @@ export class GraphScene {
     this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
 
-    const targets = Array.from(this.nodes.values()).map((n) => n.marker);
+    const targets = Array.from(this.nodes.values()).map((n) => n.hit);
     const hits = this.raycaster.intersectObjects(targets, false);
     const sym = hits[0]?.object?.userData?.sym || null;
     this.selectNode(sym, { focus: Boolean(sym) });
@@ -239,8 +280,13 @@ export class GraphScene {
     while (group.children.length) {
       const child = group.children.pop();
       group.remove(child);
-      if (child.geometry) child.geometry.dispose();
-      if (child.material) child.material.dispose();
+      child.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          mats.forEach((m) => m.dispose());
+        }
+      });
     }
   }
 

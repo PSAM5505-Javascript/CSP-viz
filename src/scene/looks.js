@@ -11,7 +11,7 @@ export const PACK = ["edge", "rib", "along", "ink"];
 /** World units per CSS pixel at distance 1, updated per viewport resize. */
 export const pixel = { value: 0.001 };
 
-const LINE = { flower: 0.5, spine: 0, leafspot: 0, fiber: 0, skirt: 0.4 };
+const LINE = { flower: 0.5, spine: 0, leafspot: 0, fiber: 0, skirt: 0.4, node: 0 };
 
 const isLeaf = (role) => role === "blade";
 
