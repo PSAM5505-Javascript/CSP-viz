@@ -11,7 +11,7 @@ export const RENDERS_BASE = (
   "https://huggingface.co/datasets/larawashington/csp-plant-renders/resolve/main"
 ).replace(/\/+$/, "");
 
-export const USE_CATEGORIES = ["Drug", "Food", "Fiber", "Dye", "Other"];
+export const USE_CATEGORIES = ["Drug", "Dye", "Fiber", "Food", "Other"];
 
 let databasePromise = null;
 let detailsPromise = null;

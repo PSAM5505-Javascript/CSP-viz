@@ -1,5 +1,5 @@
 import "./styles/main.scss";
-import { fetchDatabase, fetchDetails, getPlantConnections } from "./api.js";
+import { USE_CATEGORIES, fetchDatabase, fetchDetails, getPlantConnections } from "./api.js";
 import { PlantScene, loadPlantModel } from "./scene.js";
 import { createUI } from "./ui.js";
 
@@ -30,18 +30,28 @@ function swapNodeModel(sym, preferNode, expectedGen = null) {
 function formatLineTooltip(info) {
   if (!selectedSym || !info?.pairs) return null;
 
+  const catOrder = new Map(USE_CATEGORIES.map((c, idx) => [c, idx]));
   const byTribe = new Map();
   for (const pair of info.pairs) {
     const tribeName = database.db.tribes.get(pair.tribeId)?.name || `Tribe ${pair.tribeId}`;
-    const sub = database.db.useTypes.get(pair.useTypeId)?.subcategory;
-    if (!byTribe.has(tribeName)) byTribe.set(tribeName, new Set());
-    if (sub) byTribe.get(tribeName).add(sub);
+    const ut = database.db.useTypes.get(pair.useTypeId);
+    if (!byTribe.has(tribeName)) byTribe.set(tribeName, new Map());
+    if (ut) {
+      byTribe.get(tribeName).set(ut.id, { category: ut.category, subcategory: ut.subcategory });
+    }
   }
 
   return {
     groups: Array.from(byTribe.entries())
       .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([tribeName, subs]) => ({ tribeName, subcategories: Array.from(subs).sort() })),
+      .map(([tribeName, usesMap]) => ({
+        tribeName,
+        uses: Array.from(usesMap.values()).sort(
+          (a, b) =>
+            (catOrder.get(a.category) ?? 99) - (catOrder.get(b.category) ?? 99) ||
+            a.subcategory.localeCompare(b.subcategory)
+        ),
+      })),
     connectedPlant: database.plantsBySym.get(info.b)?.commonName || info.b,
     clientX: info.clientX,
     clientY: info.clientY,

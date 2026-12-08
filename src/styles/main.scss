@@ -475,7 +475,8 @@ button {
 }
 
 @each $name, $hex in $use-colors {
-  .tribe-drawer__use[data-category="#{$name}"] {
+  .tribe-drawer__use[data-category="#{$name}"],
+  .line-tooltip__use[data-category="#{$name}"] {
     --group-accent: #{$hex};
   }
 }
@@ -524,8 +525,10 @@ button {
   gap: 6px;
 
   &__name {
-    @include type-micro;
-    color: $ink-secondary;
+    @include type-body;
+    font-size: 0.8125rem;
+    line-height: 1.3;
+    color: $ink-primary;
   }
 }
 
@@ -560,8 +563,8 @@ button {
 .plant-tooltip {
   position: fixed;
   z-index: 15;
-  max-width: 260px;
-  padding: 7px 11px;
+  max-width: 210px;
+  padding: 5px 9px;
   background: $bg-surface;
   backdrop-filter: blur(10px);
   border: 1px solid $hairline;
@@ -570,9 +573,10 @@ button {
 
   &__common {
     font-family: $font-sans;
-    font-size: 0.8125rem;
+    font-size: 0.75rem;
     font-weight: 600;
-    line-height: 1.25;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
     color: $ink-primary;
   }
 
@@ -580,8 +584,8 @@ button {
     margin-top: 2px;
     @include type-body;
     font-style: italic;
-    font-size: 0.78rem;
-    line-height: 1.3;
+    font-size: 0.72rem;
+    line-height: 1.25;
     color: $ink-secondary;
   }
 }
@@ -589,38 +593,54 @@ button {
 .line-tooltip {
   position: fixed;
   z-index: 16;
-  max-width: 280px;
-  padding: 11px 13px;
+  max-width: 220px;
+  padding: 8px 10px;
   background: $bg-surface;
   backdrop-filter: blur(10px);
   border: 1px solid $hairline-strong;
   pointer-events: none;
 
   &__group + &__group {
-    margin-top: 8px;
-    padding-top: 8px;
+    margin-top: 6px;
+    padding-top: 6px;
     border-top: 1px solid $hairline;
   }
 
   &__tribe {
-    @include type-h2;
+    @include type-body;
+    font-size: 0.8125rem;
+    line-height: 1.3;
     color: $ink-primary;
+  }
+
+  &__uses {
+    list-style: none;
+    margin: 3px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
 
   &__use {
-    margin-top: 2px;
-    @include type-body;
-    font-size: 0.875rem;
-    line-height: 1.4;
-    color: $ink-primary;
+    @include type-micro;
+    font-size: 0.625rem;
+    line-height: 1.25;
+    letter-spacing: 0.11em;
+    color: var(--group-accent, #{$ink-secondary});
+    opacity: 0.78;
   }
 
   &__plant {
-    margin-top: 8px;
-    padding-top: 6px;
+    margin-top: 6px;
+    padding-top: 5px;
     border-top: 1px solid $hairline;
-    @include type-micro;
-    color: $ink-muted;
+    font-family: $font-sans;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    color: $ink-secondary;
   }
 }
 

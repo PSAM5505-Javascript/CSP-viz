@@ -432,6 +432,7 @@ export class PlantScene {
       if (dist <= 5) this._pick(e);
     });
     this.renderer.domElement.addEventListener("pointermove", (e) => this._handleHover(e));
+    this.renderer.domElement.addEventListener("pointerleave", () => this._clearHover());
 
     this.resize();
     this._animate();
@@ -476,8 +477,6 @@ export class PlantScene {
         dot,
         hit,
         model: null,
-        modelBaseY: 0,
-        phase: hashSeed(plant.sym)() * Math.PI * 2,
         opacity: overviewOpacity,
         targetScale: 1,
         basePos: basePos.clone(),
@@ -510,7 +509,6 @@ export class PlantScene {
       );
     }
 
-    node.modelBaseY = pivot.position.y;
     setGroupOpacity(pivot, node.opacity);
     node.dot.visible = false;
     node.model = pivot;
@@ -781,14 +779,18 @@ export class PlantScene {
     return this.raycaster.intersectObjects(visibleLines, false)[0]?.object || null;
   }
 
+  _clearHover() {
+    if (this.hoveredPlantSym) {
+      this.hoveredPlantSym = null;
+      this.onHoverPlant?.(null);
+    }
+    if (this.hoveredLine) this._resetHoveredLine();
+    this.renderer.domElement.style.cursor = "";
+  }
+
   _handleHover(event) {
     if (this._downPos || event.target !== this.renderer.domElement) {
-      if (this.hoveredPlantSym) {
-        this.hoveredPlantSym = null;
-        this.onHoverPlant?.(null);
-      }
-      if (this.hoveredLine) this._resetHoveredLine();
-      this.renderer.domElement.style.cursor = "";
+      this._clearHover();
       return;
     }
 
@@ -889,7 +891,6 @@ export class PlantScene {
   _animate() {
     requestAnimationFrame(() => this._animate());
 
-    const time = performance.now() * 0.00028;
     let anyMoved = false;
 
     for (const node of this.nodes.values()) {
@@ -900,13 +901,6 @@ export class PlantScene {
       if (Math.abs(node.holder.scale.x - node.targetScale) > 1e-3) {
         node.holder.scale.setScalar(THREE.MathUtils.lerp(node.holder.scale.x, node.targetScale, 0.1));
         anyMoved = true;
-      }
-      if (node.model) {
-        const targetY =
-          !this.selectedSym && node.opacity > 0.2
-            ? node.modelBaseY + Math.sin(time + node.phase) * 0.014
-            : node.modelBaseY;
-        node.model.position.y += (targetY - node.model.position.y) * 0.1;
       }
     }
 

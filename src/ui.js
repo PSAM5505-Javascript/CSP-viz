@@ -34,8 +34,19 @@ export function createUI({ onGoHome, onToggleCategory, onHoverTribe, onPinTribe,
     sourcesExpanded: false,
   };
   let hoveredTribeId = null;
+  let pointerOverCard = false;
 
   homeResetEl.addEventListener("click", onGoHome);
+
+  cardEl.addEventListener("pointerenter", () => {
+    pointerOverCard = true;
+    plantTooltipEl.hidden = true;
+    lineTooltipEl.hidden = true;
+  });
+
+  cardEl.addEventListener("pointerleave", () => {
+    pointerOverCard = false;
+  });
 
   navEl.innerHTML = [
     ...USE_CATEGORIES.map(
@@ -122,6 +133,7 @@ export function createUI({ onGoHome, onToggleCategory, onHoverTribe, onPinTribe,
 
     if (!isPlant) {
       hoveredTribeId = null;
+      pointerOverCard = false;
       cardEl.hidden = true;
       cardEl.innerHTML = "";
       lineTooltipEl.hidden = true;
@@ -163,7 +175,7 @@ export function createUI({ onGoHome, onToggleCategory, onHoverTribe, onPinTribe,
   }
 
   function showPlantTooltip(info) {
-    if (!info || info.isSelected || !info.plant) {
+    if (!info || info.isSelected || !info.plant || pointerOverCard) {
       plantTooltipEl.hidden = true;
       plantTooltipEl.innerHTML = "";
       return;
@@ -180,7 +192,7 @@ export function createUI({ onGoHome, onToggleCategory, onHoverTribe, onPinTribe,
   }
 
   function showLineTooltip(info) {
-    if (!info) {
+    if (!info || pointerOverCard) {
       lineTooltipEl.hidden = true;
       lineTooltipEl.innerHTML = "";
       return;
@@ -191,7 +203,14 @@ export function createUI({ onGoHome, onToggleCategory, onHoverTribe, onPinTribe,
         (g) => `
         <div class="line-tooltip__group">
           <div class="line-tooltip__tribe">${escapeHtml(g.tribeName)}</div>
-          <div class="line-tooltip__use">${escapeHtml(g.subcategories.join(" · "))}</div>
+          <ul class="line-tooltip__uses">
+            ${g.uses
+              .map(
+                (u) =>
+                  `<li class="line-tooltip__use" data-category="${escapeHtml(u.category)}">${escapeHtml(u.subcategory)}</li>`
+              )
+              .join("")}
+          </ul>
         </div>`
       )
       .join("");
