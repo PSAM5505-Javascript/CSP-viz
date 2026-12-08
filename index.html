@@ -15,17 +15,20 @@
     <div id="app">
       <div id="viewport" aria-label="3D ethnobotanical constellation"></div>
 
-      <header class="site-header">
-        <h1 class="site-header__title">Culturally Significant Plants</h1>
-        <p id="load-error" class="site-header__error" hidden></p>
-      </header>
+      <div class="hud-left">
+        <header class="site-header">
+          <button type="button" id="home-reset" class="site-header__home" aria-label="Return to all plants overview">
+            <h1 class="site-header__title">Culturally Significant Plants</h1>
+          </button>
+          <p id="load-error" class="site-header__error" hidden></p>
+        </header>
 
-      <nav id="use-filters" class="use-nav" aria-label="Filter by use category"></nav>
-
-      <div id="lens-header" class="lens-header" hidden></div>
+        <nav id="use-filters" class="use-nav" aria-label="Filter by use category"></nav>
+      </div>
 
       <aside id="plant-card" class="plant-card" aria-live="polite" hidden></aside>
 
+      <div id="plant-tooltip" class="plant-tooltip" role="tooltip" hidden></div>
       <div id="line-tooltip" class="line-tooltip" role="tooltip" hidden></div>
     </div>
 

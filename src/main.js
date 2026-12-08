@@ -1,280 +1,183 @@
 import "./styles/main.scss";
-import {
-  fetchDatabase,
-  fetchDetails,
-  getPlantConnections,
-  getUseViewEdges,
-  loadPlantModel,
-  runWithConcurrency,
-} from "./api.js";
-import { PlantScene, getUseColor } from "./scene.js";
+import { fetchDatabase, fetchDetails, getPlantConnections } from "./api.js";
+import { PlantScene, loadPlantModel } from "./scene.js";
 import { createUI } from "./ui.js";
 
-async function init() {
-  const viewport = document.getElementById("viewport");
-  let database = null;
-  let detailsReady = false;
-  let grain = "overview";
-  let activeCategory = null;
-  let activeUseTypeId = null;
-  let selectedSym = null;
-  let lineTooltipOpen = false;
-  let selectionGen = 0;
+// --- State ---
 
-  function downgradeSelectedModel(sym) {
-    if (!sym || !database) return;
-    const prevPlant = database.plantsBySym.get(sym);
-    if (!prevPlant?.manifestEntry) return;
-    loadPlantModel(prevPlant.manifestEntry, { preferNode: true })
-      .then((group) => {
-        if (selectedSym !== sym) {
-          scene.setNodeModel(sym, group, prevPlant.manifestEntry);
-        }
-      })
-      .catch(() => {});
+let database = null;
+let detailsReady = false;
+let activeCategory = null;
+let selectedSym = null;
+let lineTooltipOpen = false;
+let selectionGen = 0;
+
+// --- Helpers ---
+
+function swapNodeModel(sym, preferNode, expectedGen = null) {
+  const plant = sym ? database?.plantsBySym.get(sym) : null;
+  if (!plant?.manifestEntry) return;
+  loadPlantModel(plant.manifestEntry, { preferNode })
+    .then((group) => {
+      const stillValid = preferNode
+        ? selectedSym !== sym
+        : expectedGen === selectionGen && selectedSym === sym;
+      if (stillValid) scene.setNodeModel(sym, group, plant.manifestEntry);
+    })
+    .catch(() => {});
+}
+
+function formatLineTooltip(info) {
+  if (!selectedSym || !info?.pairs) return null;
+
+  const byTribe = new Map();
+  for (const pair of info.pairs) {
+    const tribeName = database.db.tribes.get(pair.tribeId)?.name || `Tribe ${pair.tribeId}`;
+    const sub = database.db.useTypes.get(pair.useTypeId)?.subcategory;
+    if (!byTribe.has(tribeName)) byTribe.set(tribeName, new Set());
+    if (sub) byTribe.get(tribeName).add(sub);
   }
 
-  function formatUseViewTooltip(info) {
-    const ut = database.db.useTypes.get(activeUseTypeId);
-    const useLabel = ut ? `${ut.category} · ${ut.subcategory}` : "Shared use";
-    const tribeNames = info.tribeIds
-      .map((id) => database.db.tribes.get(id)?.name || `Tribe ${id}`)
-      .sort();
-    const plantA = database.plantsBySym.get(info.a)?.commonName || info.a;
-    const plantB = database.plantsBySym.get(info.b)?.commonName || info.b;
-    return {
-      groups: tribeNames.map((tribeName) => ({ tribeName, subcategories: [useLabel] })),
-      connectedPlant: `${plantA} — ${plantB}`,
-      clientX: info.clientX,
-      clientY: info.clientY,
-    };
-  }
-
-  function formatFocusTooltip(info) {
-    const byTribe = new Map();
-    for (const pair of info.pairs) {
-      const tribeName = database.db.tribes.get(pair.tribeId)?.name || `Tribe ${pair.tribeId}`;
-      const sub = database.db.useTypes.get(pair.useTypeId)?.subcategory;
-      if (!byTribe.has(tribeName)) byTribe.set(tribeName, new Set());
-      if (sub) byTribe.get(tribeName).add(sub);
-    }
-
-    const groups = Array.from(byTribe.entries())
+  return {
+    groups: Array.from(byTribe.entries())
       .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([tribeName, subs]) => ({
-        tribeName,
-        subcategories: Array.from(subs).sort(),
-      }));
+      .map(([tribeName, subs]) => ({ tribeName, subcategories: Array.from(subs).sort() })),
+    connectedPlant: database.plantsBySym.get(info.b)?.commonName || info.b,
+    clientX: info.clientX,
+    clientY: info.clientY,
+  };
+}
 
-    return {
-      groups,
-      connectedPlant: database.plantsBySym.get(info.b)?.commonName || info.b,
-      clientX: info.clientX,
-      clientY: info.clientY,
-    };
-  }
-
-  const scene = new PlantScene(viewport, {
-    onSelect: (plant) => {
-      if (plant) {
-        enterPlantFocus(plant.sym);
-        return;
-      }
-      if (lineTooltipOpen) {
-        lineTooltipOpen = false;
-        ui.showLineTooltip(null);
-        scene.clearLineHighlight();
-        return;
-      }
-      if (grain === "plant") {
-        enterOverview(activeCategory);
-      }
-    },
-    onHoverLine: (info) => {
-      if (!info || !database) {
-        if (!lineTooltipOpen) ui.showLineTooltip(null);
-        return;
-      }
-      if (grain === "use") {
-        ui.showLineTooltip(formatUseViewTooltip(info));
-      }
-    },
-    onClickLine: (info) => {
-      if (!info || !database) return;
-      lineTooltipOpen = true;
-      if (grain === "plant" && info.pairs) {
-        ui.showLineTooltip(formatFocusTooltip(info));
-      } else if (grain === "use" && info.tribeIds) {
-        ui.showLineTooltip(formatUseViewTooltip(info));
-      }
-    },
+async function runWithConcurrency(items, limit, worker) {
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) await worker(items[cursor++]);
   });
+  await Promise.all(workers);
+}
 
-  const ui = createUI({
-    onToggleCategory: (category) => {
-      const next = activeCategory === category ? null : category;
-      enterOverview(next);
-    },
-    onSelectTribe: (tribeId) => enterTribeView(tribeId),
-    onHoverTribe: (tribeId) => {
-      if (grain !== "plant") return;
-      if (lineTooltipOpen) {
-        lineTooltipOpen = false;
-        ui.showLineTooltip(null);
-      }
-      scene.highlightTribeLines(tribeId);
-    },
-    onSelectUse: (useTypeId) => enterUseView(useTypeId),
-    onCloseCard: () => enterOverview(activeCategory),
-    onClearLens: () => enterOverview(null),
-  });
+// --- Scene & UI Wiring ---
 
-  function enterOverview(category = null) {
-    if (!database) return;
-    const prevSym = selectedSym;
-    selectedSym = null;
-    lineTooltipOpen = false;
-    activeUseTypeId = null;
-    selectionGen++;
-    downgradeSelectedModel(prevSym);
-
-    grain = "overview";
-    activeCategory = category;
-
-    const categorySyms = category
-      ? new Set(database.plants.filter((p) => p.categories.has(category)).map((p) => p.sym))
-      : null;
-
-    scene.setOverview(category, categorySyms);
-    ui.setActiveCategory(category);
-    ui.setGrainUI("overview");
-    ui.showLineTooltip(null);
-  }
-
-  async function enterPlantFocus(sym) {
-    if (!database) return;
-    const plant = database.plantsBySym.get(sym);
-    if (!plant) return;
-
-    const prevSym = selectedSym;
-    selectedSym = sym;
-    lineTooltipOpen = false;
-    activeUseTypeId = null;
-    const gen = ++selectionGen;
-    if (prevSym && prevSym !== sym) {
-      downgradeSelectedModel(prevSym);
+const scene = new PlantScene(document.getElementById("viewport"), {
+  onSelect: (plant) => {
+    if (plant) return enterPlantFocus(plant.sym);
+    if (lineTooltipOpen) {
+      lineTooltipOpen = false;
+      ui.showLineTooltip(null);
+      scene.clearLineHighlight();
+      return;
     }
-
-    grain = "plant";
-    const connections = getPlantConnections(sym, database);
-    scene.setPlantFocus(sym, connections.edges);
-    ui.setGrainUI("plant");
-    ui.showLineTooltip(null);
-    ui.showPlantCard(plant, database.db, {
-      byTribe: connections.byTribe,
-      loadingDetails: !detailsReady,
-    });
-
-    loadPlantModel(plant.manifestEntry, { preferNode: false })
-      .then((group) => {
-        if (gen === selectionGen && selectedSym === sym) {
-          scene.setNodeModel(sym, group, plant.manifestEntry);
-        }
-      })
-      .catch(() => {});
-
-    try {
-      await fetchDetails();
-      detailsReady = true;
-      if (gen === selectionGen && selectedSym === sym && grain === "plant") {
-        ui.showPlantCard(plant, database.db, {
-          byTribe: connections.byTribe,
-          loadingDetails: false,
-        });
-      }
-    } catch (err) {
-      if (gen === selectionGen && grain === "plant") {
-        ui.showError(`Unable to load plant details: ${err.message}`);
-      }
+    if (selectedSym) enterOverview(activeCategory);
+  },
+  onHoverPlant: (info) => {
+    ui.showPlantTooltip(info);
+    if (info && !lineTooltipOpen) ui.showLineTooltip(null);
+  },
+  onHoverLine: (info) => {
+    if (!info || !database) {
+      if (!lineTooltipOpen) ui.showLineTooltip(null);
+      return;
     }
-  }
+    ui.showPlantTooltip(null);
+    if (lineTooltipOpen) return;
+    const payload = formatLineTooltip(info);
+    if (payload) ui.showLineTooltip(payload);
+  },
+  onClickLine: (info) => {
+    if (!info || !database) return;
+    const payload = formatLineTooltip(info);
+    if (!payload) return;
+    lineTooltipOpen = true;
+    ui.showPlantTooltip(null);
+    ui.showLineTooltip(payload);
+  },
+});
 
-  async function enterTribeView(tribeId) {
-    if (!database) return;
-    const prevSym = selectedSym;
-    selectedSym = null;
+const ui = createUI({
+  onGoHome: () => enterOverview(null),
+  onToggleCategory: (category) => {
+    const next = !selectedSym && activeCategory === category ? null : category;
+    enterOverview(next);
+  },
+  onPinTribe: (tribeId) => {
+    if (!selectedSym) return;
     lineTooltipOpen = false;
-    activeUseTypeId = null;
-    const gen = ++selectionGen;
-    downgradeSelectedModel(prevSym);
-
-    activeCategory = null;
-    ui.setActiveCategory(null);
     ui.showLineTooltip(null);
-    grain = "tribe";
+    scene.highlightTribeLines(tribeId, { pinned: true });
+  },
+  onHoverTribe: (tribeId) => {
+    if (!selectedSym) return;
+    if (lineTooltipOpen) {
+      lineTooltipOpen = false;
+      ui.showLineTooltip(null);
+    }
+    scene.highlightTribeLines(tribeId, { pinned: false });
+  },
+  onCloseCard: () => enterOverview(activeCategory),
+});
 
-    try {
-      await fetchDetails();
-      detailsReady = true;
-      if (gen !== selectionGen || grain !== "tribe") return;
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") enterOverview(null);
+});
 
-      const tribe = database.db.tribes.get(tribeId);
-      if (!tribe) return;
+// --- View Transitions ---
 
-      scene.setTribeView(tribe.plantIds);
-      ui.setGrainUI("tribe", {
-        name: tribe.name || `Tribe ${tribe.id}`,
-        count: tribe.plantIds.size,
-      });
-    } catch (err) {
-      ui.showError(`Unable to load tribe view: ${err.message}`);
+function enterOverview(category = null) {
+  if (!database) return;
+  const prevSym = selectedSym;
+  selectedSym = null;
+  lineTooltipOpen = false;
+  selectionGen++;
+  swapNodeModel(prevSym, true);
+
+  activeCategory = category;
+  const categorySyms = category
+    ? new Set(database.plants.filter((p) => p.categories.has(category)).map((p) => p.sym))
+    : null;
+
+  scene.setOverview(categorySyms);
+  ui.setActiveCategory(category);
+  ui.setView(false);
+  ui.showLineTooltip(null);
+}
+
+async function enterPlantFocus(sym) {
+  const plant = database?.plantsBySym.get(sym);
+  if (!plant) return;
+
+  const prevSym = selectedSym;
+  selectedSym = sym;
+  lineTooltipOpen = false;
+  const gen = ++selectionGen;
+  if (prevSym && prevSym !== sym) swapNodeModel(prevSym, true);
+
+  scene.setPlantFocus(sym, getPlantConnections(sym, database));
+  ui.setView(true);
+  ui.showLineTooltip(null);
+  ui.showPlantCard(plant, database.db, { loadingDetails: !detailsReady });
+
+  swapNodeModel(sym, false, gen);
+
+  try {
+    await fetchDetails();
+    detailsReady = true;
+    if (gen === selectionGen && selectedSym === sym) {
+      ui.showPlantCard(plant, database.db, { loadingDetails: false });
+    }
+  } catch (err) {
+    if (gen === selectionGen && selectedSym === sym) {
+      ui.showError(`Unable to load plant details: ${err.message}`);
     }
   }
+}
 
-  async function enterUseView(useTypeId) {
-    if (!database) return;
-    const prevSym = selectedSym;
-    selectedSym = null;
-    lineTooltipOpen = false;
-    activeUseTypeId = useTypeId;
-    const gen = ++selectionGen;
-    downgradeSelectedModel(prevSym);
+// --- Startup ---
 
-    activeCategory = null;
-    ui.setActiveCategory(null);
-    ui.showLineTooltip(null);
-    grain = "use";
-
-    try {
-      await fetchDetails();
-      detailsReady = true;
-      if (gen !== selectionGen || grain !== "use") return;
-
-      const useType = database.db.useTypes.get(useTypeId);
-      if (!useType) return;
-
-      const edges = getUseViewEdges(useTypeId, database);
-      scene.setUseView(useType.plantIds, edges, getUseColor(useType.category));
-      ui.setGrainUI("use", {
-        category: useType.category,
-        subcategory: useType.subcategory,
-        count: useType.plantIds.size,
-      });
-    } catch (err) {
-      ui.showError(`Unable to load use view: ${err.message}`);
-    }
-  }
-
-  window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      enterOverview(null);
-    }
-  });
-
+async function start() {
   try {
     database = await fetchDatabase();
     scene.setPlants(database.plants);
-    ui.setGrainUI("overview");
+    ui.setView(false);
 
     fetchDetails()
       .then(() => {
@@ -285,9 +188,7 @@ async function init() {
     await runWithConcurrency(database.manifestEntries, 10, async (entry) => {
       try {
         const group = await loadPlantModel(entry, { preferNode: true });
-        if (selectedSym !== entry.sym) {
-          scene.setNodeModel(entry.sym, group, entry);
-        }
+        if (selectedSym !== entry.sym) scene.setNodeModel(entry.sym, group, entry);
       } catch (err) {
         console.warn(`[CSP-viz] Render skipped for ${entry.sym}:`, err.message);
       }
@@ -297,4 +198,4 @@ async function init() {
   }
 }
 
-init();
+start();

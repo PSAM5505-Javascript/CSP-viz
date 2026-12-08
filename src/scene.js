@@ -1,22 +1,27 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { RENDERS_BASE, USE_CATEGORIES } from "./api.js";
+
+// --- Constants & Theme ---
 
 const NODE_HEIGHT = 1.25;
-const OVERVIEW_CATEGORIES = ["Drug", "Food", "Fiber", "Dye", "Other"];
-const OVERVIEW_CAMERA_POS = new THREE.Vector3(0, 10, 32);
-const CURVE_POINTS = 21;
+const OVERVIEW_CAMERA_POS = new THREE.Vector3(-0.6, 0.3, 25.0);
+const CURVE_POINTS = 40;
+const PACK = ["edge", "rib", "along", "ink"];
+const _tmpStart = new THREE.Vector3();
+const _tmpEnd = new THREE.Vector3();
 
-export const PACK = ["edge", "rib", "along", "ink"];
+const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const nodeModelCache = new Map();
+const fullModelCache = new Map();
 
-export const pixel = { value: 0.001 };
-
-export function getThemeColor(varName) {
+function getThemeColor(varName) {
   return getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
 }
 
-export function getUseColor(category) {
-  return getThemeColor(`--use-${String(category || "other").toLowerCase()}`);
-}
+// --- Botanical Shader & Model Loader ---
 
 function createBotanicalMaterial(isBlade) {
   const bgColor = new THREE.Color(getThemeColor("--bg-canvas"));
@@ -90,31 +95,66 @@ function createBotanicalMaterial(isBlade) {
   return mat;
 }
 
-function meshOf(geo, mat) {
-  const inst = geo.getAttribute("instanceMatrix");
-  if (!inst) return new THREE.Mesh(geo, mat);
-  const im = new THREE.InstancedMesh(geo, mat, 0);
-  im.instanceMatrix = inst;
-  im.count = inst.count;
-  return im;
-}
-
-export function build(parts) {
-  const group = new THREE.Group();
-  for (const [role, geo] of Object.entries(parts)) {
-    group.add(meshOf(geo, createBotanicalMaterial(role === "blade")));
-  }
-  return group;
-}
-
-export function setGroupOpacity(group, level) {
+function setGroupOpacity(group, level) {
   if (!group) return;
   group.traverse((obj) => {
-    if (obj.isMesh && obj.material) {
-      obj.material.opacity = level;
-    }
+    if (obj.isMesh && obj.material) obj.material.opacity = level;
   });
 }
+
+export function loadPlantModel(entry, { preferNode = true } = {}) {
+  const cache = preferNode ? nodeModelCache : fullModelCache;
+  if (cache.has(entry.sym)) return cache.get(entry.sym);
+
+  const relUrl = preferNode && entry.node?.url ? entry.node.url : entry.url;
+  const modelUrl = new URL(relUrl, `${RENDERS_BASE}/`).href;
+
+  const promise = gltfLoader
+    .loadAsync(modelUrl)
+    .then((gltf) => {
+      const group = new THREE.Group();
+
+      gltf.scene.traverse((obj) => {
+        if (!obj.isMesh) return;
+        const geo = obj.geometry;
+        const packed = geo.getAttribute("_pack");
+        if (packed) {
+          const ib = new THREE.InterleavedBuffer(packed.array, 4);
+          PACK.forEach((name, idx) => {
+            geo.setAttribute(name, new THREE.InterleavedBufferAttribute(ib, 1, idx, true));
+          });
+          geo.deleteAttribute("_pack");
+        }
+
+        const mat = createBotanicalMaterial(obj.name === "blade");
+        let mesh;
+        if (obj.isInstancedMesh) {
+          geo.setAttribute("instanceMatrix", obj.instanceMatrix);
+          mesh = new THREE.InstancedMesh(geo, mat, 0);
+          mesh.instanceMatrix = obj.instanceMatrix;
+          mesh.count = obj.count;
+        } else {
+          mesh = new THREE.Mesh(geo, mat);
+        }
+
+        mesh.position.copy(obj.position);
+        mesh.quaternion.copy(obj.quaternion);
+        mesh.scale.copy(obj.scale);
+        group.add(mesh);
+      });
+
+      return group;
+    })
+    .catch((err) => {
+      cache.delete(entry.sym);
+      throw err;
+    });
+
+  cache.set(entry.sym, promise);
+  return promise;
+}
+
+// --- 3D Layout Helpers ---
 
 function hashSeed(str) {
   let h = 2166136261;
@@ -130,42 +170,63 @@ function hashSeed(str) {
   };
 }
 
-function fibonacciSpherePoint(index, total, radius) {
-  if (total <= 1) return new THREE.Vector3(0, 0, 0);
-  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-  const t = (index + 0.5) / total;
-  const ny = 1 - 2 * t;
-  const r = Math.sqrt(Math.max(0, 1 - ny * ny)) * radius;
-  const theta = index * goldenAngle;
-  return new THREE.Vector3(Math.cos(theta) * r, ny * radius * 0.78, Math.sin(theta) * r);
+function separateXYWeighted(items, minDist, steps, zWeight = 0.45, zPushScale = 0.3, zLimit = null) {
+  const minDistSq = minDist * minDist;
+  for (let step = 0; step < steps; step++) {
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const a = items[i].pos;
+        const b = items[j].pos;
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const dz = (a.z - b.z) * zWeight;
+        const dSq = dx * dx + dy * dy + dz * dz;
+        if (dSq > 1e-6 && dSq < minDistSq) {
+          const push = ((minDist - Math.sqrt(dSq)) / Math.sqrt(dSq)) * 0.35;
+          const zPush = (a.z - b.z) * push * zPushScale;
+          a.x += dx * push;
+          a.y += dy * push;
+          a.z += zPush;
+          b.x -= dx * push;
+          b.y -= dy * push;
+          b.z -= zPush;
+        }
+      }
+    }
+    if (zLimit !== null) {
+      for (const item of items) {
+        item.pos.z = THREE.MathUtils.clamp(item.pos.z, -zLimit, zLimit);
+      }
+    }
+  }
 }
 
 function computeOverviewLayout(plants) {
-  const positions = new Map();
   const attractors = new Map();
-  const yHeights = [2.4, -2.0, 2.2, -2.4, 0.4];
+  const zOffsets = [1.8, -1.5, 1.4, -1.7, 0.4];
 
-  OVERVIEW_CATEGORIES.forEach((cat, idx) => {
-    const angle = (idx / OVERVIEW_CATEGORIES.length) * Math.PI * 2 - Math.PI / 2;
+  USE_CATEGORIES.forEach((cat, idx) => {
+    const angle = (idx / USE_CATEGORIES.length) * Math.PI * 2 - Math.PI / 2;
     attractors.set(
       cat,
-      new THREE.Vector3(Math.cos(angle) * 11.5, yHeights[idx], Math.sin(angle) * 11.5)
+      new THREE.Vector3(Math.cos(angle) * 16.5, Math.sin(angle) * 7.4, zOffsets[idx])
     );
   });
 
-  const globalCatCounts = new Map(OVERVIEW_CATEGORIES.map((c) => [c, 0]));
+  const globalCatCounts = new Map(USE_CATEGORIES.map((c) => [c, 0]));
   for (const plant of plants) {
     for (const cat of plant.categories) {
       globalCatCounts.set(cat, (globalCatCounts.get(cat) || 0) + 1);
     }
   }
 
-  const ordered = [];
-  for (const plant of plants) {
-    const rand = hashSeed(plant.sym);
-    const pos = new THREE.Vector3();
+  const usedItems = [];
+  const unusedPlants = [];
 
+  for (const plant of plants) {
     if (plant.uses.length > 0 && plant.categories.size > 0) {
+      const rand = hashSeed(plant.sym);
+      const pos = new THREE.Vector3();
       let totalWeight = 0;
 
       for (const cat of plant.categories) {
@@ -175,70 +236,86 @@ function computeOverviewLayout(plants) {
       }
       if (totalWeight > 0) pos.divideScalar(totalWeight);
 
-      pos.x += (rand() - 0.5) * 6.4;
-      pos.y += (rand() - 0.5) * 6.0;
-      pos.z += (rand() - 0.5) * 6.4;
+      pos.x += (rand() - 0.5) * 6.8;
+      pos.y += (rand() - 0.5) * 4.4;
+      pos.z += (rand() - 0.5) * 2.2;
+      usedItems.push({ sym: plant.sym, pos });
     } else {
-      const theta = rand() * Math.PI * 2;
-      const phi = Math.acos(2 * rand() - 1);
-      const r = 12.6 + rand() * 2.4;
-      pos.set(
-        Math.sin(phi) * Math.cos(theta) * r,
-        Math.cos(phi) * r * 0.58,
-        Math.sin(phi) * Math.sin(theta) * r
-      );
-    }
-
-    ordered.push({ sym: plant.sym, pos });
-  }
-
-  const minDist = 1.95;
-  const minDistSq = minDist * minDist;
-  const delta = new THREE.Vector3();
-
-  for (let step = 0; step < 10; step++) {
-    for (let i = 0; i < ordered.length; i++) {
-      for (let j = i + 1; j < ordered.length; j++) {
-        delta.subVectors(ordered[i].pos, ordered[j].pos);
-        const dSq = delta.lengthSq();
-        if (dSq > 1e-6 && dSq < minDistSq) {
-          const d = Math.sqrt(dSq);
-          const push = ((minDist - d) / d) * 0.35;
-          ordered[i].pos.addScaledVector(delta, push);
-          ordered[j].pos.addScaledVector(delta, -push);
-        }
-      }
+      unusedPlants.push(plant);
     }
   }
 
-  for (const item of ordered) {
-    positions.set(item.sym, item.pos);
+  let edgeX = 6.5;
+  let edgeY = 3.6;
+  if (usedItems.length > 0) {
+    const absX = usedItems.map((item) => Math.abs(item.pos.x)).sort((a, b) => a - b);
+    const absY = usedItems.map((item) => Math.abs(item.pos.y)).sort((a, b) => a - b);
+    const p85Idx = Math.min(usedItems.length - 1, Math.floor(usedItems.length * 0.85));
+    edgeX = Math.max(6.5, absX[p85Idx]);
+    edgeY = Math.max(3.6, absY[p85Idx]);
   }
-  return positions;
-}
 
-function computeClusterPositions(syms, radiusScale = 1.8) {
-  const sorted = Array.from(syms).sort();
-  const radius = Math.max(2.6, Math.cbrt(sorted.length) * radiusScale);
-  const map = new Map();
-  sorted.forEach((sym, idx) => {
-    map.set(sym, fibonacciSpherePoint(idx, sorted.length, radius));
+  const unusedItems = unusedPlants.map((plant) => {
+    const rand = hashSeed(plant.sym);
+    const angle = rand() * Math.PI * 2;
+    const radialFactor = 0.8 + rand() * 0.34;
+    return {
+      sym: plant.sym,
+      pos: new THREE.Vector3(
+        Math.cos(angle) * edgeX * radialFactor,
+        Math.sin(angle) * edgeY * radialFactor,
+        (rand() - 0.5) * 2.6 - 0.6
+      ),
+    };
   });
-  return { map, radius };
+
+  const ordered = [...usedItems, ...unusedItems];
+  separateXYWeighted(ordered, 2.0, 14, 0.45, 0.3, 3.8);
+
+  if (ordered.length > 0) {
+    let sumX = 0;
+    let sumY = 0;
+    for (const item of ordered) {
+      sumX += item.pos.x;
+      sumY += item.pos.y;
+    }
+    const meanX = sumX / ordered.length;
+    const meanY = sumY / ordered.length;
+    for (const item of ordered) {
+      item.pos.x -= meanX;
+      item.pos.y -= meanY;
+    }
+
+    const sortedAbsX = ordered.map((item) => Math.abs(item.pos.x)).sort((a, b) => a - b);
+    const sortedAbsY = ordered.map((item) => Math.abs(item.pos.y)).sort((a, b) => a - b);
+    const p95Idx = Math.min(ordered.length - 1, Math.floor(ordered.length * 0.95));
+    const p95X = Math.max(1e-3, sortedAbsX[p95Idx]);
+    const p95Y = Math.max(1e-3, sortedAbsY[p95Idx]);
+    const scaleX = 13.2 / p95X;
+    const scaleY = 6.3 / p95Y;
+
+    for (const item of ordered) {
+      item.pos.x *= scaleX;
+      item.pos.y *= scaleY;
+    }
+
+    separateXYWeighted(ordered, 1.85, 4, 0.45, 0.3, 3.8);
+  }
+
+  return new Map(ordered.map((item) => [item.sym, item.pos]));
 }
 
-function outsideShellPos(basePos, shellRadius) {
-  if (basePos.length() >= shellRadius) return basePos.clone();
-  const dir =
-    basePos.lengthSq() > 1e-4 ? basePos.clone().normalize() : new THREE.Vector3(1, 0.2, 0).normalize();
-  return dir.multiplyScalar(shellRadius);
+// --- Connection Curves ---
+
+function getNodeBasePosition(node, out) {
+  const pos = node.holder.position;
+  return out.set(pos.x, pos.y - NODE_HEIGHT * 0.35 * node.holder.scale.y, pos.z);
 }
 
-function writeCurvePositions(attr, start, end) {
+function writeCurvePositions(attr, geo, start, end) {
   const midX = (start.x + end.x) * 0.5;
   const midZ = (start.z + end.z) * 0.5;
-  const dist = start.distanceTo(end);
-  const midY = (start.y + end.y) * 0.5 + Math.min(2.0, dist * 0.14);
+  const midY = (start.y + end.y) * 0.5 - Math.min(0.85, start.distanceTo(end) * 0.085);
 
   const arr = attr.array;
   for (let i = 0; i < CURVE_POINTS; i++) {
@@ -252,34 +329,46 @@ function writeCurvePositions(attr, start, end) {
     arr[idx + 1] = w0 * start.y + w1 * midY + w2 * end.y;
     arr[idx + 2] = w0 * start.z + w1 * midZ + w2 * end.z;
   }
+
   attr.needsUpdate = true;
+  geo.boundingBox = null;
+  geo.boundingSphere = null;
 }
 
+// --- PlantScene Class ---
+
 export class PlantScene {
-  constructor(container, { onSelect, onHoverLine, onClickLine } = {}) {
+  constructor(container, { onSelect, onHoverPlant, onHoverLine, onClickLine } = {}) {
     this.container = container;
     this.onSelect = onSelect;
+    this.onHoverPlant = onHoverPlant;
     this.onHoverLine = onHoverLine;
     this.onClickLine = onClickLine;
+
     this.nodes = new Map();
     this.selectedSym = null;
     this.lineEntries = [];
-    this.lineMode = null;
-    this.baseLineOpacity = 0.52;
+    this.hoveredPlantSym = null;
     this.hoveredLine = null;
     this.clickedLine = null;
+    this.pinnedTribeId = null;
     this.focusPeerSyms = new Set();
 
-    this._bgHex = getThemeColor("--bg-canvas");
+    // Theme colors
     this._inkHex = getThemeColor("--ink-primary");
     this._neutralLineHex = getThemeColor("--ink-secondary");
-    this._dotHex = getThemeColor("--ink-muted");
+    const bgHex = getThemeColor("--bg-canvas");
+    const dotHex = getThemeColor("--ink-muted");
+    this._dotHex = dotHex;
 
+    // Scene, camera, renderer, controls
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(this._bgHex);
+    this.scene.background = new THREE.Color(bgHex);
+
+    const initialFraming = this._getOverviewFraming();
 
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 250);
-    this.camera.position.copy(OVERVIEW_CAMERA_POS);
+    this.camera.position.copy(initialFraming.cameraPos);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -291,14 +380,15 @@ export class PlantScene {
     this.controls.dampingFactor = 0.08;
     this.controls.minDistance = 2.0;
     this.controls.maxDistance = 72;
+    this.controls.target.copy(initialFraming.target);
 
-    this._targetGoal = new THREE.Vector3(0, 0, 0);
+    this._targetGoal = initialFraming.target.clone();
     this._cameraGoal = null;
-
     this.controls.addEventListener("start", () => {
       this._cameraGoal = null;
     });
 
+    // Three-point lighting
     const hemi = new THREE.HemisphereLight("#f5efe6", "#3a3630", 0.95);
     const key = new THREE.DirectionalLight("#fff7eb", 2.4);
     key.position.set(8, 14, 10);
@@ -306,17 +396,18 @@ export class PlantScene {
     rim.position.set(-9, 6, -10);
     this.scene.add(hemi, key, rim);
 
+    // Groups & selection ring
     this.nodeGroup = new THREE.Group();
     this.lineGroup = new THREE.Group();
     this.scene.add(this.lineGroup, this.nodeGroup);
 
     this.selectionRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.55, 0.575, 48),
+      new THREE.RingGeometry(0.135, 0.146, 48),
       new THREE.MeshBasicMaterial({
         color: this._inkHex,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.7,
+        opacity: 0.42,
         depthWrite: false,
       })
     );
@@ -324,66 +415,59 @@ export class PlantScene {
     this.selectionRing.visible = false;
     this.scene.add(this.selectionRing);
 
+    // Raycasting & events
     this.raycaster = new THREE.Raycaster();
-    this.raycaster.params.Line.threshold = 0.28;
+    this.raycaster.params.Line.threshold = 0.32;
     this.pointer = new THREE.Vector2();
     this._downPos = null;
-    this._raf = 0;
 
-    this._onResize = () => this.resize();
-    this._onPointerDown = (e) => {
+    window.addEventListener("resize", () => this.resize());
+    this.renderer.domElement.addEventListener("pointerdown", (e) => {
       this._downPos = { x: e.clientX, y: e.clientY };
-    };
-    this._onPointerUp = (e) => {
+    });
+    this.renderer.domElement.addEventListener("pointerup", (e) => {
       if (!this._downPos) return;
       const dist = Math.hypot(e.clientX - this._downPos.x, e.clientY - this._downPos.y);
       this._downPos = null;
       if (dist <= 5) this._pick(e);
-    };
-    this._onPointerMove = (e) => this._hoverLines(e);
-
-    window.addEventListener("resize", this._onResize);
-    this.renderer.domElement.addEventListener("pointerdown", this._onPointerDown);
-    this.renderer.domElement.addEventListener("pointerup", this._onPointerUp);
-    this.renderer.domElement.addEventListener("pointermove", this._onPointerMove);
+    });
+    this.renderer.domElement.addEventListener("pointermove", (e) => this._handleHover(e));
 
     this.resize();
     this._animate();
   }
+
+  // --- Plant Nodes ---
 
   setPlants(plants) {
     this._clearGroup(this.nodeGroup);
     this._clearLines();
     this.nodes.clear();
     this.selectedSym = null;
+    this.hoveredPlantSym = null;
+    this.pinnedTribeId = null;
     this.selectionRing.visible = false;
 
     const positions = computeOverviewLayout(plants);
     const dotGeo = new THREE.SphereGeometry(0.055, 10, 8);
     const hitGeo = new THREE.SphereGeometry(0.6, 10, 8);
-    const hitMat = new THREE.MeshBasicMaterial({
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
+    const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
 
     for (const plant of plants) {
       const basePos = positions.get(plant.sym) || new THREE.Vector3();
       const holder = new THREE.Group();
       holder.position.copy(basePos);
 
-      const overviewOpacity = plant.primaryCategory ? 1 : 0.52;
+      const overviewOpacity = plant.categories.size > 0 ? 1 : 0.52;
       const dotMat = new THREE.MeshBasicMaterial({
         color: this._dotHex,
         transparent: true,
         opacity: overviewOpacity * 0.65,
       });
       const dot = new THREE.Mesh(dotGeo, dotMat);
-
       const hit = new THREE.Mesh(hitGeo, hitMat);
       hit.userData.sym = plant.sym;
 
-      const phase = hashSeed(plant.sym)() * Math.PI * 2;
       holder.add(dot, hit);
       this.nodeGroup.add(holder);
       this.nodes.set(plant.sym, {
@@ -393,8 +477,9 @@ export class PlantScene {
         hit,
         model: null,
         modelBaseY: 0,
-        phase,
+        phase: hashSeed(plant.sym)() * Math.PI * 2,
         opacity: overviewOpacity,
+        targetScale: 1,
         basePos: basePos.clone(),
         targetPos: basePos.clone(),
       });
@@ -438,15 +523,152 @@ export class PlantScene {
     node.dot.material.opacity = level * 0.65;
   }
 
-  _frameCluster(clusterRadius) {
-    const dist = clusterRadius * 2.6 + 5.5;
-    this._targetGoal.set(0, 0, 0);
-    this._cameraGoal = new THREE.Vector3(0, dist * 0.28, dist);
+  _setFocusOpacities(activePeers = null) {
+    for (const [key, node] of this.nodes.entries()) {
+      if (key === this.selectedSym) {
+        this._setNodeOpacity(node, 1);
+      } else if (activePeers && activePeers.has(key)) {
+        this._setNodeOpacity(node, 0.88);
+      } else if (this.focusPeerSyms.has(key)) {
+        this._setNodeOpacity(node, activePeers ? 0.09 : 0.34);
+      } else {
+        this._setNodeOpacity(node, 0.02);
+      }
+    }
   }
 
-  _buildLines(edges, colorHex, opacity) {
+  _getOverviewFraming() {
+    if (window.innerWidth > 780) {
+      return {
+        target: new THREE.Vector3(-0.6, 0, 0),
+        cameraPos: OVERVIEW_CAMERA_POS.clone(),
+      };
+    }
+    return {
+      target: new THREE.Vector3(0, 0, 0),
+      cameraPos: new THREE.Vector3(0, 0.3, 27.0),
+    };
+  }
+
+  // --- Overview & Focus Modes ---
+
+  setOverview(categorySyms = null) {
     this._clearLines();
-    this.baseLineOpacity = opacity;
+    this.selectedSym = null;
+    this.pinnedTribeId = null;
+    this.focusPeerSyms.clear();
+    this.selectionRing.visible = false;
+
+    for (const [sym, node] of this.nodes.entries()) {
+      node.targetPos.copy(node.basePos);
+      node.targetScale = 1;
+      const opacity = categorySyms
+        ? categorySyms.has(sym)
+          ? 1
+          : 0.08
+        : node.plant.categories.size > 0
+          ? 1
+          : 0.52;
+      this._setNodeOpacity(node, opacity);
+    }
+
+    const framing = this._getOverviewFraming();
+    this._targetGoal.copy(framing.target);
+    this._cameraGoal = framing.cameraPos;
+  }
+
+  setPlantFocus(sym, neutralEdges = []) {
+    this._clearLines();
+    this.selectedSym = sym || null;
+    this.pinnedTribeId = null;
+    this.focusPeerSyms = new Set(neutralEdges.map((e) => e.b));
+
+    const selectedNode = sym ? this.nodes.get(sym) : null;
+    if (!selectedNode) {
+      this.selectionRing.visible = false;
+      return;
+    }
+
+    // Layer 1: Hero plant in foreground
+    selectedNode.targetPos.set(0, 0, 4.2);
+    selectedNode.targetScale = 1.45;
+
+    // Layer 2: Connected plants arranged in concentric midground rings
+    const sortedEdges = [...neutralEdges].sort(
+      (a, b) =>
+        (b.pairs?.length || 0) - (a.pairs?.length || 0) ||
+        (a.pairs?.[0]?.tribeId || 0) - (b.pairs?.[0]?.tribeId || 0) ||
+        a.b.localeCompare(b.b)
+    );
+
+    const peerItems = [];
+    let cursor = 0;
+    let ringIdx = 0;
+
+    while (cursor < sortedEdges.length) {
+      const isFirst = ringIdx === 0;
+      const isSecond = ringIdx === 1;
+      const extra = Math.max(0, ringIdx - 2);
+      const maxCount = isFirst ? 10 : isSecond ? 16 : 20;
+      const count = Math.min(maxCount, sortedEdges.length - cursor);
+      const rX = isFirst ? 4.6 : isSecond ? 6.8 : 9.0 + extra * 2.4;
+      const rY = isFirst ? 3.1 : isSecond ? 4.5 : 6.0 + extra * 1.6;
+      const zStart = isFirst ? -1.6 : isSecond ? -3.4 : -5.4 - extra * 1.1;
+      const zEnd = isFirst ? -2.8 : isSecond ? -4.6 : -6.4 - extra * 1.1;
+      const angleOffset = (ringIdx % 2) * (Math.PI / Math.max(1, count));
+
+      for (let i = 0; i < count; i++) {
+        const edge = sortedEdges[cursor++];
+        const angle = (i / count) * Math.PI * 2 + angleOffset - Math.PI / 2;
+        const z = THREE.MathUtils.lerp(zStart, zEnd, (i % 3) / 2);
+        peerItems.push({
+          sym: edge.b,
+          pos: new THREE.Vector3(Math.cos(angle) * rX, Math.sin(angle) * rY, z),
+        });
+      }
+      ringIdx++;
+    }
+
+    separateXYWeighted(peerItems, 1.55, 6, 0.4, 0.25);
+    for (const item of peerItems) {
+      if (item.pos.z > -1.2) item.pos.z = -1.2;
+      const peerNode = this.nodes.get(item.sym);
+      if (peerNode) {
+        peerNode.targetPos.copy(item.pos);
+        peerNode.targetScale = 0.92;
+      }
+    }
+
+    // Layer 3: Unconnected plants pushed to far background veil
+    for (const [key, node] of this.nodes.entries()) {
+      if (key === sym || this.focusPeerSyms.has(key)) continue;
+      let vx = node.basePos.x * 1.22;
+      let vy = node.basePos.y * 1.22;
+      const xyLen = Math.hypot(vx, vy);
+      if (xyLen < 8.0) {
+        const angle = xyLen > 1e-3 ? Math.atan2(vy, vx) : hashSeed(key)() * Math.PI * 2;
+        vx = Math.cos(angle) * 8.0;
+        vy = Math.sin(angle) * 8.0;
+      }
+      node.targetPos.set(vx, vy, -13.5 - Math.abs(node.basePos.z) * 0.75);
+      node.targetScale = 0.92;
+    }
+
+    this._setFocusOpacities();
+    this._buildLines(neutralEdges);
+
+    getNodeBasePosition(selectedNode, this.selectionRing.position);
+    this.selectionRing.visible = true;
+
+    const offsetX = window.innerWidth > 780 ? 0.65 : 0;
+    this._targetGoal.set(offsetX, 0.05, 3.8);
+    this._cameraGoal = new THREE.Vector3(offsetX, 0.35, 8.6);
+  }
+
+  // --- Connection Lines & Highlighting ---
+
+  _buildLines(edges) {
+    this._clearLines();
 
     for (const edge of edges) {
       const nodeA = this.nodes.get(edge.a);
@@ -455,180 +677,82 @@ export class PlantScene {
 
       const geo = new THREE.BufferGeometry();
       const attr = new THREE.BufferAttribute(new Float32Array(CURVE_POINTS * 3), 3);
-      writeCurvePositions(attr, nodeA.holder.position, nodeB.holder.position);
       geo.setAttribute("position", attr);
+      writeCurvePositions(
+        attr,
+        geo,
+        getNodeBasePosition(nodeA, _tmpStart),
+        getNodeBasePosition(nodeB, _tmpEnd)
+      );
 
       const mat = new THREE.LineBasicMaterial({
-        color: colorHex,
+        color: this._neutralLineHex,
         transparent: true,
-        opacity,
+        opacity: 0.24,
+        depthWrite: false,
       });
+
       const line = new THREE.Line(geo, mat);
       line.userData = { ...edge };
       this.lineGroup.add(line);
-      this.lineEntries.push({ line, attr, ...edge });
+      this.lineEntries.push({ line, attr, geo, ...edge });
     }
   }
 
-  setOverview(categoryFilter = null, categorySyms = null) {
-    this._clearLines();
-    this.lineMode = null;
-    this.selectedSym = null;
-    this.focusPeerSyms.clear();
-    this.selectionRing.visible = false;
-
-    if (!categoryFilter || !categorySyms) {
-      for (const node of this.nodes.values()) {
-        node.targetPos.copy(node.basePos);
-        this._setNodeOpacity(node, node.plant.primaryCategory ? 1 : 0.52);
-      }
-      this._targetGoal.set(0, 0, 0);
-      this._cameraGoal = OVERVIEW_CAMERA_POS.clone();
-      return;
-    }
-
-    const { map: clusterMap, radius } = computeClusterPositions(categorySyms, 1.55);
-    const shell = radius + 3.8;
-
-    for (const [sym, node] of this.nodes.entries()) {
-      if (clusterMap.has(sym)) {
-        node.targetPos.copy(clusterMap.get(sym));
-        this._setNodeOpacity(node, 1);
-      } else {
-        node.targetPos.copy(outsideShellPos(node.basePos, shell));
-        this._setNodeOpacity(node, 0.1);
-      }
-    }
-    this._frameCluster(radius);
-  }
-
-  setPlantFocus(sym, neutralEdges = []) {
-    this._clearLines();
-    this.selectedSym = sym || null;
-    this.focusPeerSyms = new Set(neutralEdges.map((e) => e.b));
-
-    const selectedNode = sym ? this.nodes.get(sym) : null;
-    if (!selectedNode) {
-      this.selectionRing.visible = false;
-      this.lineMode = null;
-      return;
-    }
-
-    for (const [key, node] of this.nodes.entries()) {
-      if (key === sym) {
-        this._setNodeOpacity(node, 1);
-      } else if (this.focusPeerSyms.has(key)) {
-        this._setNodeOpacity(node, 0.36);
-      } else {
-        this._setNodeOpacity(node, 0.06);
-      }
-    }
-
-    this.lineMode = "focus";
-    this._buildLines(neutralEdges, this._neutralLineHex, 0.24);
-
-    this.selectionRing.position.set(
-      selectedNode.holder.position.x,
-      selectedNode.holder.position.y - NODE_HEIGHT * 0.35,
-      selectedNode.holder.position.z
-    );
-    this.selectionRing.visible = true;
-
-    const target = selectedNode.targetPos;
-    const dir = new THREE.Vector3().subVectors(this.camera.position, this.controls.target);
-    if (dir.lengthSq() < 1e-4) dir.set(0, 0.35, 1);
-    dir.normalize();
-
-    this._targetGoal.copy(target);
-    this._cameraGoal = target.clone().addScaledVector(dir, 3.8);
-    this._cameraGoal.y += 0.45;
-  }
-
-  highlightTribeLines(tribeId) {
-    if (this.lineMode !== "focus" || !this.selectedSym) return;
+  highlightTribeLines(tribeId, { pinned = false } = {}) {
+    if (!this.selectedSym) return;
     this.clickedLine = null;
+    if (pinned) this.pinnedTribeId = tribeId ?? null;
 
-    if (tribeId === null || tribeId === undefined) {
+    const activeTribeId = tribeId ?? this.pinnedTribeId;
+    if (activeTribeId === null) {
       for (const entry of this.lineEntries) {
         entry.line.visible = true;
-        entry.line.material.opacity = this.baseLineOpacity;
+        entry.line.material.opacity = 0.24;
+        entry.line.material.color.set(this._neutralLineHex);
       }
-      for (const [key, node] of this.nodes.entries()) {
-        if (key === this.selectedSym) this._setNodeOpacity(node, 1);
-        else if (this.focusPeerSyms.has(key)) this._setNodeOpacity(node, 0.36);
-        else this._setNodeOpacity(node, 0.06);
-      }
+      this._setFocusOpacities();
       return;
     }
 
     const activePeers = new Set();
     for (const entry of this.lineEntries) {
-      const match = entry.pairs.some((pair) => pair.tribeId === tribeId);
+      const match = entry.pairs.some((pair) => pair.tribeId === activeTribeId);
       entry.line.visible = match;
       if (match) {
         entry.line.material.opacity = 0.85;
+        entry.line.material.color.set(this._inkHex);
         activePeers.add(entry.b);
       }
     }
+    this._setFocusOpacities(activePeers);
+  }
 
-    for (const [key, node] of this.nodes.entries()) {
-      if (key === this.selectedSym) this._setNodeOpacity(node, 1);
-      else if (activePeers.has(key)) this._setNodeOpacity(node, 0.9);
-      else this._setNodeOpacity(node, 0.06);
+  _highlightSingleLine(hitLine, activeOpacity, dimOpacity) {
+    for (const entry of this.lineEntries) {
+      if (!entry.line.visible) continue;
+      const isHit = entry.line === hitLine;
+      entry.line.material.opacity = isHit ? activeOpacity : dimOpacity;
+      entry.line.material.color.set(isHit ? this._inkHex : this._neutralLineHex);
+    }
+  }
+
+  _restoreLineState() {
+    if (this.selectedSym && this.pinnedTribeId !== null) {
+      this.highlightTribeLines(this.pinnedTribeId);
+      return;
+    }
+    for (const entry of this.lineEntries) {
+      if (entry.line.visible) {
+        entry.line.material.opacity = 0.24;
+        entry.line.material.color.set(this._neutralLineHex);
+      }
     }
   }
 
   clearLineHighlight() {
     this.clickedLine = null;
-    for (const entry of this.lineEntries) {
-      entry.line.material.opacity = this.baseLineOpacity;
-    }
-  }
-
-  setTribeView(tribeSyms) {
-    this._clearLines();
-    this.lineMode = null;
-    this.selectedSym = null;
-    this.focusPeerSyms.clear();
-    this.selectionRing.visible = false;
-
-    const { map: clusterMap, radius } = computeClusterPositions(tribeSyms, 1.65);
-    const shell = radius + 3.8;
-
-    for (const [sym, node] of this.nodes.entries()) {
-      if (clusterMap.has(sym)) {
-        node.targetPos.copy(clusterMap.get(sym));
-        this._setNodeOpacity(node, 1);
-      } else {
-        node.targetPos.copy(outsideShellPos(node.basePos, shell));
-        this._setNodeOpacity(node, 0.08);
-      }
-    }
-    this._frameCluster(radius);
-  }
-
-  setUseView(useSyms, edges, colorHex = this._inkHex) {
-    this._clearLines();
-    this.selectedSym = null;
-    this.focusPeerSyms.clear();
-    this.selectionRing.visible = false;
-
-    const { map: clusterMap, radius } = computeClusterPositions(useSyms, 1.8);
-    const shell = radius + 3.8;
-
-    for (const [sym, node] of this.nodes.entries()) {
-      if (clusterMap.has(sym)) {
-        node.targetPos.copy(clusterMap.get(sym));
-        this._setNodeOpacity(node, 1);
-      } else {
-        node.targetPos.copy(outsideShellPos(node.basePos, shell));
-        this._setNodeOpacity(node, 0.08);
-      }
-    }
-
-    this.lineMode = "use";
-    this._buildLines(edges, colorHex, 0.52);
-    this._frameCluster(radius);
+    this._restoreLineState();
   }
 
   _clearLines() {
@@ -637,136 +761,157 @@ export class PlantScene {
     if (this.hoveredLine) {
       this.hoveredLine = null;
       this.renderer.domElement.style.cursor = "";
-      if (this.onHoverLine) this.onHoverLine(null);
+      this.onHoverLine?.(null);
     }
     this._clearGroup(this.lineGroup);
   }
 
-  _hoverLines(event) {
-    if (!this.lineEntries.length || this._downPos || event.target !== this.renderer.domElement) {
-      if (this.hoveredLine) this._resetHoveredLine();
-      return;
-    }
+  // --- Hover & Click Raycasting ---
 
+  _setRayFromEvent(event) {
     const rect = this.renderer.domElement.getBoundingClientRect();
     this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
+  }
 
+  _hitVisibleLine() {
+    if (!this.lineEntries.length) return null;
     const visibleLines = this.lineGroup.children.filter((l) => l.visible);
-    const hits = this.raycaster.intersectObjects(visibleLines, false);
-    const hitLine = hits[0]?.object || null;
+    return this.raycaster.intersectObjects(visibleLines, false)[0]?.object || null;
+  }
 
+  _handleHover(event) {
+    if (this._downPos || event.target !== this.renderer.domElement) {
+      if (this.hoveredPlantSym) {
+        this.hoveredPlantSym = null;
+        this.onHoverPlant?.(null);
+      }
+      if (this.hoveredLine) this._resetHoveredLine();
+      this.renderer.domElement.style.cursor = "";
+      return;
+    }
+
+    this._setRayFromEvent(event);
+
+    const activeTargets = [];
+    for (const node of this.nodes.values()) {
+      if (node.opacity > 0.08) activeTargets.push(node.hit);
+    }
+    const hitSym = this.raycaster.intersectObjects(activeTargets, false)[0]?.object?.userData?.sym;
+
+    if (hitSym) {
+      if (this.hoveredLine) this._resetHoveredLine();
+      this.hoveredPlantSym = hitSym;
+      this.renderer.domElement.style.cursor = "pointer";
+      const node = this.nodes.get(hitSym);
+      if (node) {
+        this.onHoverPlant?.({
+          plant: node.plant,
+          isSelected: hitSym === this.selectedSym,
+          clientX: event.clientX,
+          clientY: event.clientY,
+        });
+      }
+      return;
+    }
+
+    if (this.hoveredPlantSym) {
+      this.hoveredPlantSym = null;
+      this.onHoverPlant?.(null);
+      if (!this.clickedLine && !this.hoveredLine) this._restoreLineState();
+    }
+
+    const hitLine = this._hitVisibleLine();
     if (!hitLine) {
       if (this.hoveredLine) this._resetHoveredLine();
+      else this.renderer.domElement.style.cursor = "";
       return;
     }
 
     this.hoveredLine = hitLine;
     this.renderer.domElement.style.cursor = "pointer";
-
-    if (!this.clickedLine) {
-      for (const entry of this.lineEntries) {
-        if (!entry.line.visible) continue;
-        entry.line.material.opacity =
-          entry.line === hitLine ? 0.92 : this.lineMode === "use" ? 0.18 : 0.12;
-      }
-    }
-
-    if (this.lineMode === "use" && this.onHoverLine) {
-      this.onHoverLine({
-        ...hitLine.userData,
-        clientX: event.clientX,
-        clientY: event.clientY,
-      });
-    }
+    if (!this.clickedLine) this._highlightSingleLine(hitLine, 0.95, 0.08);
+    this.onHoverLine?.({ ...hitLine.userData, clientX: event.clientX, clientY: event.clientY });
   }
 
   _resetHoveredLine() {
     this.hoveredLine = null;
-    this.renderer.domElement.style.cursor = "";
-    if (!this.clickedLine) {
-      for (const entry of this.lineEntries) {
-        if (entry.line.visible) {
-          entry.line.material.opacity = this.baseLineOpacity;
-        }
-      }
-    }
-    if (this.lineMode === "use" && this.onHoverLine) {
-      this.onHoverLine(null);
-    }
+    if (!this.hoveredPlantSym) this.renderer.domElement.style.cursor = "";
+    if (!this.clickedLine) this._restoreLineState();
+    this.onHoverLine?.(null);
   }
 
   _pick(event) {
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-    this.raycaster.setFromCamera(this.pointer, this.camera);
+    this._setRayFromEvent(event);
 
-    const targets = Array.from(this.nodes.values()).map((n) => n.hit);
-    const plantHits = this.raycaster.intersectObjects(targets, false);
-    const sym = plantHits[0]?.object?.userData?.sym || null;
+    const activeTargets = [];
+    const dimTargets = [];
+    for (const node of this.nodes.values()) {
+      (node.opacity > 0.08 ? activeTargets : dimTargets).push(node.hit);
+    }
 
-    if (sym) {
+    const activeSym = this.raycaster.intersectObjects(activeTargets, false)[0]?.object?.userData?.sym;
+    if (activeSym) {
       this.clickedLine = null;
-      if (this.onSelect) this.onSelect(this.nodes.get(sym)?.plant || null);
+      this.onSelect?.(this.nodes.get(activeSym)?.plant || null);
       return;
     }
 
-    if (this.lineEntries.length) {
-      const visibleLines = this.lineGroup.children.filter((l) => l.visible);
-      const lineHits = this.raycaster.intersectObjects(visibleLines, false);
-      const hitLine = lineHits[0]?.object || null;
-      if (hitLine) {
-        this.clickedLine = hitLine;
-        for (const entry of this.lineEntries) {
-          if (entry.line.visible) {
-            entry.line.material.opacity = entry.line === hitLine ? 1.0 : 0.1;
-          }
-        }
-        if (this.onClickLine) {
-          this.onClickLine({
-            ...hitLine.userData,
-            clientX: event.clientX,
-            clientY: event.clientY,
-          });
-        }
-        return;
-      }
+    const hitLine = this._hitVisibleLine();
+    if (hitLine) {
+      this.clickedLine = hitLine;
+      this._highlightSingleLine(hitLine, 1.0, 0.07);
+      this.onClickLine?.({ ...hitLine.userData, clientX: event.clientX, clientY: event.clientY });
+      return;
     }
 
-    if (this.onSelect) this.onSelect(null);
+    const dimSym = this.raycaster.intersectObjects(dimTargets, false)[0]?.object?.userData?.sym;
+    if (dimSym) {
+      this.clickedLine = null;
+      this.onSelect?.(this.nodes.get(dimSym)?.plant || null);
+      return;
+    }
+
+    this.onSelect?.(null);
   }
 
+  // --- Resize & Animation Loop ---
+
   resize() {
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
+    const w = this.container.clientWidth || window.innerWidth || 1;
+    const h = this.container.clientHeight || window.innerHeight || 1;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
-    pixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / h;
   }
 
   _animate() {
-    this._raf = requestAnimationFrame(() => this._animate());
+    requestAnimationFrame(() => this._animate());
 
-    const time = performance.now() * 0.00055;
+    const time = performance.now() * 0.00028;
     let anyMoved = false;
 
-    for (const [sym, node] of this.nodes.entries()) {
+    for (const node of this.nodes.values()) {
       if (node.holder.position.distanceToSquared(node.targetPos) > 1e-5) {
         node.holder.position.lerp(node.targetPos, 0.09);
         anyMoved = true;
       }
+      if (Math.abs(node.holder.scale.x - node.targetScale) > 1e-3) {
+        node.holder.scale.setScalar(THREE.MathUtils.lerp(node.holder.scale.x, node.targetScale, 0.1));
+        anyMoved = true;
+      }
       if (node.model) {
-        node.model.position.y =
-          sym === this.selectedSym ? node.modelBaseY : node.modelBaseY + Math.sin(time + node.phase) * 0.045;
+        const targetY =
+          !this.selectedSym && node.opacity > 0.2
+            ? node.modelBaseY + Math.sin(time + node.phase) * 0.014
+            : node.modelBaseY;
+        node.model.position.y += (targetY - node.model.position.y) * 0.1;
       }
     }
 
     if (this.selectionRing.visible && this.selectedSym && this.nodes.has(this.selectedSym)) {
-      const pos = this.nodes.get(this.selectedSym).holder.position;
-      this.selectionRing.position.set(pos.x, pos.y - NODE_HEIGHT * 0.35, pos.z);
+      getNodeBasePosition(this.nodes.get(this.selectedSym), this.selectionRing.position);
     }
 
     if (anyMoved && this.lineEntries.length) {
@@ -774,7 +919,12 @@ export class PlantScene {
         const nodeA = this.nodes.get(entry.a);
         const nodeB = this.nodes.get(entry.b);
         if (nodeA && nodeB) {
-          writeCurvePositions(entry.attr, nodeA.holder.position, nodeB.holder.position);
+          writeCurvePositions(
+            entry.attr,
+            entry.geo,
+            getNodeBasePosition(nodeA, _tmpStart),
+            getNodeBasePosition(nodeB, _tmpEnd)
+          );
         }
       }
     }
@@ -796,7 +946,7 @@ export class PlantScene {
 
   _clearGroup(group) {
     while (group.children.length) {
-      const child = group.children.pop();
+      const child = group.children[0];
       group.remove(child);
       child.traverse((obj) => {
         if (obj.geometry) obj.geometry.dispose();
@@ -806,15 +956,5 @@ export class PlantScene {
         }
       });
     }
-  }
-
-  dispose() {
-    cancelAnimationFrame(this._raf);
-    window.removeEventListener("resize", this._onResize);
-    this.renderer.domElement.removeEventListener("pointerdown", this._onPointerDown);
-    this.renderer.domElement.removeEventListener("pointerup", this._onPointerUp);
-    this.renderer.domElement.removeEventListener("pointermove", this._onPointerMove);
-    this.controls.dispose();
-    this.renderer.dispose();
   }
 }

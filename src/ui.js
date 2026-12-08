@@ -1,5 +1,7 @@
 import { USE_CATEGORIES } from "./api.js";
 
+// --- Helpers ---
+
 function escapeHtml(text) {
   return String(text ?? "")
     .replace(/&/g, "&amp;")
@@ -8,43 +10,46 @@ function escapeHtml(text) {
     .replace(/"/g, "&quot;");
 }
 
-export function createUI({
-  onToggleCategory,
-  onSelectTribe,
-  onHoverTribe,
-  onSelectUse,
-  onCloseCard,
-  onClearLens,
-}) {
+function addToSetMap(map, key, val) {
+  if (!map.has(key)) map.set(key, new Set());
+  if (val !== undefined && val !== null) map.get(key).add(val);
+}
+
+// --- UI Controller ---
+
+export function createUI({ onGoHome, onToggleCategory, onHoverTribe, onPinTribe, onCloseCard }) {
+  const homeResetEl = document.getElementById("home-reset");
   const navEl = document.getElementById("use-filters");
-  const lensEl = document.getElementById("lens-header");
   const cardEl = document.getElementById("plant-card");
-  const tooltipEl = document.getElementById("line-tooltip");
+  const plantTooltipEl = document.getElementById("plant-tooltip");
+  const lineTooltipEl = document.getElementById("line-tooltip");
   const errorEl = document.getElementById("load-error");
 
   let cardState = {
     plant: null,
     db: null,
-    byTribe: new Map(),
     loadingDetails: false,
     activeTab: "tribes",
-    activeUseTypeId: null,
+    activeTribeId: null,
+    sourcesExpanded: false,
   };
   let hoveredTribeId = null;
 
-  navEl.innerHTML = USE_CATEGORIES.map(
-    (cat) => `<button type="button" class="use-nav__item" data-category="${cat}">${cat}</button>`
-  ).join("");
+  homeResetEl.addEventListener("click", onGoHome);
+
+  navEl.innerHTML = [
+    ...USE_CATEGORIES.map(
+      (cat) => `<button type="button" class="use-nav__item" data-category="${cat}">${cat}</button>`
+    ),
+    `<button type="button" class="use-nav__item use-nav__item--all is-active" data-category="__all__">All</button>`,
+  ].join("");
 
   navEl.addEventListener("click", (event) => {
     const btn = event.target.closest("[data-category]");
-    if (btn) onToggleCategory(btn.dataset.category);
-  });
-
-  lensEl.addEventListener("click", (event) => {
-    if (event.target.closest('[data-action="clear-lens"]')) {
-      onClearLens();
-    }
+    if (!btn) return;
+    const cat = btn.dataset.category;
+    if (cat === "__all__") onGoHome();
+    else onToggleCategory(cat);
   });
 
   cardEl.addEventListener("click", (event) => {
@@ -60,33 +65,32 @@ export function createUI({
         hoveredTribeId = null;
         onHoverTribe(null);
       }
+      if (cardState.activeTribeId !== null) {
+        cardState.activeTribeId = null;
+        onPinTribe(null);
+      }
       renderCardBody();
       return;
     }
 
-    const openUseBtn = event.target.closest('[data-action="open-use-view"]');
-    if (openUseBtn) {
-      onSelectUse(Number(openUseBtn.dataset.useTypeId));
+    if (event.target.closest('[data-action="toggle-sources"]')) {
+      cardState.sourcesExpanded = !cardState.sourcesExpanded;
+      renderCardBody();
       return;
     }
 
-    const tribeBtn = event.target.closest("[data-tribe-id]");
+    const tribeBtn = event.target.closest(".tribe-row[data-tribe-id]");
     if (tribeBtn) {
-      onSelectTribe(Number(tribeBtn.dataset.tribeId));
-      return;
-    }
-
-    const useTag = event.target.closest("[data-use-type-id]");
-    if (useTag) {
-      const id = Number(useTag.dataset.useTypeId);
-      cardState.activeUseTypeId = cardState.activeUseTypeId === id ? null : id;
+      const id = Number(tribeBtn.dataset.tribeId);
+      cardState.activeTribeId = cardState.activeTribeId === id ? null : id;
+      onPinTribe(cardState.activeTribeId);
       renderCardBody();
     }
   });
 
   cardEl.addEventListener("pointerover", (event) => {
     if (cardState.activeTab !== "tribes") return;
-    const row = event.target.closest("[data-tribe-id]");
+    const row = event.target.closest(".tribe-row[data-tribe-id]");
     if (!row) return;
     const id = Number(row.dataset.tribeId);
     if (id === hoveredTribeId) return;
@@ -96,283 +100,89 @@ export function createUI({
 
   cardEl.addEventListener("pointerout", (event) => {
     if (cardState.activeTab !== "tribes") return;
-    const leaving = event.target.closest("[data-tribe-id]");
-    if (!leaving) return;
-    const entering = event.relatedTarget?.closest?.("[data-tribe-id]");
-    if (entering === leaving) return;
+    const leaving = event.target.closest(".tribe-row[data-tribe-id]");
+    if (!leaving || event.relatedTarget?.closest?.(".tribe-row[data-tribe-id]") === leaving) return;
     hoveredTribeId = null;
     onHoverTribe(null);
   });
 
+  // --- Navigation & Tooltips ---
+
   function setActiveCategory(category) {
+    const activeVal = category ?? "__all__";
     for (const btn of navEl.querySelectorAll("[data-category]")) {
-      btn.classList.toggle("is-active", btn.dataset.category === category);
+      btn.classList.toggle("is-active", btn.dataset.category === activeVal);
     }
   }
 
-  function setGrainUI(grain, lensInfo = null) {
-    navEl.hidden = grain !== "overview";
-    if (grain !== "plant") {
+  function setView(isPlant) {
+    navEl.classList.toggle("is-legend", isPlant);
+    navEl.querySelector('[data-category="__all__"]').hidden = isPlant;
+    showPlantTooltip(null);
+
+    if (!isPlant) {
       hoveredTribeId = null;
       cardEl.hidden = true;
       cardEl.innerHTML = "";
-    }
-    if (grain !== "use" && grain !== "plant") {
-      tooltipEl.hidden = true;
-    }
-
-    if (grain === "tribe" && lensInfo) {
-      lensEl.hidden = false;
-      lensEl.style.removeProperty("--lens-accent");
-      lensEl.innerHTML = `
-        <div class="lens-header__text">
-          <span class="lens-header__kicker">Tribe</span>
-          <span class="lens-header__label">${escapeHtml(lensInfo.name)} · ${lensInfo.count} plants</span>
-        </div>
-        <button type="button" class="lens-header__clear" data-action="clear-lens">Clear</button>
-      `;
-    } else if (grain === "use" && lensInfo) {
-      lensEl.hidden = false;
-      lensEl.style.setProperty("--lens-accent", `var(--use-${lensInfo.category.toLowerCase()})`);
-      lensEl.innerHTML = `
-        <div class="lens-header__text">
-          <span class="lens-header__kicker">${escapeHtml(lensInfo.category)}</span>
-          <span class="lens-header__label">${escapeHtml(lensInfo.subcategory)} · ${lensInfo.count} plants</span>
-        </div>
-        <button type="button" class="lens-header__clear" data-action="clear-lens">Clear</button>
-      `;
-    } else {
-      lensEl.hidden = true;
-      lensEl.innerHTML = "";
+      lineTooltipEl.hidden = true;
     }
   }
 
   function showError(message) {
-    if (!errorEl) return;
     errorEl.textContent = message || "";
     errorEl.hidden = !message;
   }
 
-  function renderTribesTab() {
-    const { plant, db, byTribe, loadingDetails } = cardState;
-    if (!plant.uses.length) {
-      return `<p class="plant-card__status">No recorded uses from NAEB</p>`;
-    }
-    if (loadingDetails && Array.from(plant.tribeIds).some((id) => !db.tribes.get(id)?.name)) {
-      return `<p class="plant-card__status">Loading tribes…</p>`;
+  function positionTooltip(el, clientX, clientY) {
+    const pad = 14;
+    const rect = el.getBoundingClientRect();
+    let x = clientX + pad;
+    let y = clientY + pad;
+
+    if (!cardEl.hidden) {
+      const cardRect = cardEl.getBoundingClientRect();
+      const insideCard =
+        clientX >= cardRect.left &&
+        clientX <= cardRect.right &&
+        clientY >= cardRect.top &&
+        clientY <= cardRect.bottom;
+      if (insideCard) {
+        el.hidden = true;
+        return;
+      }
+
+      if (cardRect.left > window.innerWidth * 0.4 && x + rect.width > cardRect.left - pad) {
+        x = Math.min(clientX - rect.width - pad, cardRect.left - rect.width - pad);
+      } else if (cardRect.top > window.innerHeight * 0.35 && y + rect.height > cardRect.top - pad) {
+        y = Math.min(clientY - rect.height - pad, cardRect.top - rect.height - pad);
+      }
     }
 
-    const tribes = Array.from(plant.tribeIds)
-      .map((id) => ({
-        tribe: db.tribes.get(id),
-        linkedCount: byTribe.get(id)?.size || 0,
-      }))
-      .filter((item) => item.tribe)
-      .sort(
-        (a, b) =>
-          b.linkedCount - a.linkedCount || a.tribe.name.localeCompare(b.tribe.name)
-      );
-
-    return `
-      <ul class="tribe-list">
-        ${tribes
-          .map(
-            ({ tribe, linkedCount }) => `
-          <li>
-            <button type="button" class="tribe-row" data-tribe-id="${tribe.id}">
-              <span class="tribe-row__name">${escapeHtml(tribe.name || `Tribe ${tribe.id}`)}</span>
-              <span class="tribe-row__count">${linkedCount} linked ${linkedCount === 1 ? "plant" : "plants"}</span>
-            </button>
-          </li>`
-          )
-          .join("")}
-      </ul>
-    `;
+    el.style.left = `${Math.max(pad, Math.min(window.innerWidth - rect.width - pad, x))}px`;
+    el.style.top = `${Math.max(pad, Math.min(window.innerHeight - rect.height - pad, y))}px`;
   }
 
-  function renderUseNotes() {
-    const { plant, db, loadingDetails, activeUseTypeId } = cardState;
-    if (!activeUseTypeId) return "";
-    const ut = db.useTypes.get(activeUseTypeId);
-    if (!ut) return "";
-
-    const rows = plant.uses
-      .filter((u) => u.useTypeId === activeUseTypeId)
-      .map((u) => ({
-        use: u,
-        tribeName: db.tribes.get(u.tribeId)?.name || `Tribe ${u.tribeId}`,
-        citation: db.sources.get(u.sourceId)?.citation || "",
-      }))
-      .sort((a, b) => a.tribeName.localeCompare(b.tribeName));
-
-    const bodyHtml = loadingDetails
-      ? `<p class="plant-card__status">Loading notes…</p>`
-      : `<ul class="provenance-list">
-          ${rows
-            .map(({ use, tribeName, citation }) => {
-              const cite = citation ? `${citation}${use.pages ? ` (p. ${use.pages})` : ""}` : "";
-              return `
-                <li class="provenance-item">
-                  <div class="provenance-item__meta">${escapeHtml(tribeName)}</div>
-                  ${use.notes ? `<p class="provenance-item__notes">${escapeHtml(use.notes)}</p>` : ""}
-                  ${cite ? `<p class="provenance-item__cite">${escapeHtml(cite)}</p>` : ""}
-                </li>
-              `;
-            })
-            .join("")}
-        </ul>`;
-
-    return `
-      <div class="use-notes" data-category="${ut.category}">
-        <div class="use-notes__head">
-          <h4 class="use-notes__title">${escapeHtml(ut.subcategory)}</h4>
-          <button type="button" class="use-notes__action" data-action="open-use-view" data-use-type-id="${ut.id}">
-            View ${ut.plantIds.size} plants in 3D
-          </button>
-        </div>
-        ${bodyHtml}
-      </div>
-    `;
-  }
-
-  function renderUsesTab() {
-    const { plant, db, activeUseTypeId } = cardState;
-    if (!plant.uses.length) {
-      return `<p class="plant-card__status">No recorded uses from NAEB</p>`;
-    }
-
-    const grouped = new Map(USE_CATEGORIES.map((cat) => [cat, []]));
-    for (const id of plant.useTypeIds) {
-      const ut = db.useTypes.get(id);
-      if (ut) grouped.get(ut.category)?.push(ut);
-    }
-
-    const groupsHtml = Array.from(grouped.entries())
-      .filter(([, items]) => items.length > 0)
-      .map(([category, items]) => {
-        items.sort((a, b) => a.subcategory.localeCompare(b.subcategory));
-        return `
-          <div class="use-group" data-category="${category}">
-            <h4 class="use-group__label">${category}</h4>
-            <div class="use-chip-list">
-              ${items
-                .map(
-                  (ut) => `
-                <button
-                  type="button"
-                  class="use-chip${ut.id === activeUseTypeId ? " is-active" : ""}"
-                  data-use-type-id="${ut.id}"
-                >
-                  <span class="use-chip__name">${escapeHtml(ut.subcategory)}</span>
-                </button>`
-                )
-                .join("")}
-            </div>
-          </div>
-        `;
-      })
-      .join("");
-
-    return `<div class="plant-card__groups">${groupsHtml}</div>${renderUseNotes()}`;
-  }
-
-  function renderPlaceTab() {
-    const { plant, db, loadingDetails } = cardState;
-    if (loadingDetails && !plant.stateIds.length) {
-      return `<p class="plant-card__status">Loading places…</p>`;
-    }
-    const names = plant.stateIds.map((id) => db.states.get(id)?.name).filter(Boolean);
-    if (!names.length) {
-      return `<p class="plant-card__status">No state-level occurrence recorded.</p>`;
-    }
-    return `
-      <ul class="place-list">
-        ${names.map((name) => `<li class="place-list__item">${escapeHtml(name)}</li>`).join("")}
-      </ul>
-    `;
-  }
-
-  function renderCardBody() {
-    const { plant, activeTab } = cardState;
-    if (!plant) return;
-
-    const tabs = [
-      { id: "tribes", label: "Tribes" },
-      { id: "uses", label: "Uses" },
-      { id: "place", label: "Place" },
-    ];
-
-    const panelHtml =
-      activeTab === "uses"
-        ? renderUsesTab()
-        : activeTab === "place"
-          ? renderPlaceTab()
-          : renderTribesTab();
-
-    cardEl.innerHTML = `
-      <header class="plant-card__header">
-        <div>
-          <h2 class="plant-card__title">${escapeHtml(plant.commonName || plant.sym)}</h2>
-          ${plant.scientificName ? `<p class="plant-card__sci">${escapeHtml(plant.scientificName)}</p>` : ""}
-          ${
-            plant.inheritedUses
-              ? `<p class="plant-card__inherited">Uses inherited from ${escapeHtml(plant.parentScientificName)}</p>`
-              : ""
-          }
-        </div>
-        <button type="button" class="plant-card__close" data-action="close" aria-label="Close plant card">&times;</button>
-      </header>
-      <nav class="card-tabs" role="tablist" aria-label="Plant card sections">
-        ${tabs
-          .map(
-            (t) => `
-          <button
-            type="button"
-            role="tab"
-            class="card-tabs__btn${t.id === activeTab ? " is-active" : ""}"
-            aria-selected="${t.id === activeTab}"
-            data-tab="${t.id}"
-          >${t.label}</button>`
-          )
-          .join("")}
-      </nav>
-      <div class="plant-card__body">${panelHtml}</div>
-    `;
-  }
-
-  function showPlantCard(plant, db, { byTribe = new Map(), loadingDetails = false } = {}) {
-    hoveredTribeId = null;
-    if (!plant) {
-      cardState = {
-        plant: null,
-        db: null,
-        byTribe: new Map(),
-        loadingDetails: false,
-        activeTab: "tribes",
-        activeUseTypeId: null,
-      };
-      cardEl.hidden = true;
-      cardEl.innerHTML = "";
+  function showPlantTooltip(info) {
+    if (!info || info.isSelected || !info.plant) {
+      plantTooltipEl.hidden = true;
+      plantTooltipEl.innerHTML = "";
       return;
     }
 
-    const isNewPlant = cardState.plant?.sym !== plant.sym;
-    cardState = {
-      plant,
-      db,
-      byTribe,
-      loadingDetails,
-      activeTab: isNewPlant ? "tribes" : cardState.activeTab,
-      activeUseTypeId: isNewPlant ? null : cardState.activeUseTypeId,
-    };
-    cardEl.hidden = false;
-    renderCardBody();
+    const common = info.plant.commonName || info.plant.sym;
+    const sci = info.plant.scientificName || "";
+    plantTooltipEl.hidden = false;
+    plantTooltipEl.innerHTML = `
+      <div class="plant-tooltip__common">${escapeHtml(common)}</div>
+      ${sci ? `<div class="plant-tooltip__sci">${escapeHtml(sci)}</div>` : ""}
+    `;
+    positionTooltip(plantTooltipEl, info.clientX, info.clientY);
   }
 
   function showLineTooltip(info) {
     if (!info) {
-      tooltipEl.hidden = true;
-      tooltipEl.innerHTML = "";
+      lineTooltipEl.hidden = true;
+      lineTooltipEl.innerHTML = "";
       return;
     }
 
@@ -386,25 +196,200 @@ export function createUI({
       )
       .join("");
 
-    tooltipEl.hidden = false;
-    tooltipEl.innerHTML = `
-      ${groupsHtml}
-      <div class="line-tooltip__plant">${escapeHtml(info.connectedPlant)}</div>
-    `;
+    lineTooltipEl.hidden = false;
+    lineTooltipEl.innerHTML = `${groupsHtml}<div class="line-tooltip__plant">${escapeHtml(info.connectedPlant)}</div>`;
+    positionTooltip(lineTooltipEl, info.clientX, info.clientY);
+  }
 
-    const pad = 14;
-    const rect = tooltipEl.getBoundingClientRect();
-    const x = Math.min(window.innerWidth - rect.width - pad, info.clientX + pad);
-    const y = Math.min(window.innerHeight - rect.height - pad, info.clientY + pad);
-    tooltipEl.style.left = `${Math.max(pad, x)}px`;
-    tooltipEl.style.top = `${Math.max(pad, y)}px`;
+  // --- Plant Card Rendering ---
+
+  function renderTribeDrawer(tribe) {
+    const { plant, db, loadingDetails } = cardState;
+    if (loadingDetails) return `<div class="tribe-drawer"><p class="plant-card__status">Loading uses…</p></div>`;
+
+    const usesByType = new Map();
+    for (const u of plant.uses) {
+      if (u.tribeId !== tribe.id) continue;
+      addToSetMap(usesByType, u.useTypeId, (u.notes || "").trim() || null);
+    }
+
+    const catOrder = new Map(USE_CATEGORIES.map((c, idx) => [c, idx]));
+    const usesHtml = Array.from(usesByType.entries())
+      .map(([id, notes]) => ({ ut: db.useTypes.get(id), notes: Array.from(notes) }))
+      .filter((item) => item.ut)
+      .sort(
+        (a, b) =>
+          (catOrder.get(a.ut.category) ?? 99) - (catOrder.get(b.ut.category) ?? 99) ||
+          a.ut.subcategory.localeCompare(b.ut.subcategory)
+      )
+      .map(
+        ({ ut, notes }) => `
+          <div class="tribe-drawer__use" data-category="${ut.category}">
+            <div class="tribe-drawer__sub">${escapeHtml(ut.subcategory)}</div>
+            ${notes.map((n) => `<p class="tribe-drawer__notes">${escapeHtml(n)}</p>`).join("")}
+          </div>`
+      )
+      .join("");
+
+    return `<div class="tribe-drawer">${usesHtml || `<p class="plant-card__status">No detailed notes recorded.</p>`}</div>`;
+  }
+
+  function renderSourcesSection() {
+    const { plant, db, loadingDetails, sourcesExpanded } = cardState;
+    if (!plant.uses.length) return "";
+
+    const byTribe = new Map();
+    for (const u of plant.uses) {
+      const citation = db.sources.get(u.sourceId);
+      if (!citation) continue;
+      const tribeName = db.tribes.get(u.tribeId)?.name || `Tribe ${u.tribeId}`;
+      const sub = db.useTypes.get(u.useTypeId)?.subcategory || "";
+      const fullCite = `${citation}${u.pages ? ` (p. ${u.pages})` : ""}`;
+
+      if (!byTribe.has(tribeName)) byTribe.set(tribeName, new Map());
+      const citeMap = byTribe.get(tribeName);
+      addToSetMap(citeMap, fullCite, sub || null);
+    }
+
+    if (!loadingDetails && byTribe.size === 0) return "";
+
+    let bodyHtml = "";
+    if (sourcesExpanded) {
+      if (loadingDetails && byTribe.size === 0) {
+        bodyHtml = `<div class="sources-drawer"><p class="plant-card__status">Loading sources…</p></div>`;
+      } else {
+        const tribeBlocks = Array.from(byTribe.entries())
+          .sort((a, b) => a[0].localeCompare(b[0]))
+          .map(([tribeName, citeMap]) => {
+            const entriesHtml = Array.from(citeMap.entries())
+              .sort((a, b) => a[0].localeCompare(b[0]))
+              .map(([cite, subs]) => {
+                const usesLine = Array.from(subs).sort().join(" · ");
+                return `
+                  <div class="sources-entry">
+                    ${usesLine ? `<div class="sources-entry__uses">${escapeHtml(usesLine)}</div>` : ""}
+                    <div class="sources-entry__cite">${escapeHtml(cite)}</div>
+                  </div>`;
+              })
+              .join("");
+
+            return `<div class="sources-tribe"><div class="sources-tribe__name">${escapeHtml(tribeName)}</div>${entriesHtml}</div>`;
+          })
+          .join("");
+
+        bodyHtml = `<div class="sources-drawer">${tribeBlocks}</div>`;
+      }
+    }
+
+    return `
+      <div class="sources-section">
+        <button type="button" class="sources-toggle" data-action="toggle-sources" aria-expanded="${sourcesExpanded}">
+          <span class="sources-toggle__label">Sources</span>
+          <span class="sources-toggle__icon" aria-hidden="true">${sourcesExpanded ? "−" : "+"}</span>
+        </button>
+        ${bodyHtml}
+      </div>`;
+  }
+
+  function renderTribesTab() {
+    const { plant, db, loadingDetails, activeTribeId } = cardState;
+    if (!plant.uses.length) return `<p class="plant-card__status">No recorded uses from NAEB</p>`;
+    if (loadingDetails && Array.from(plant.tribeIds).some((id) => !db.tribes.get(id)?.name)) {
+      return `<p class="plant-card__status">Loading tribes…</p>`;
+    }
+
+    const useTypesByTribe = new Map();
+    for (const u of plant.uses) addToSetMap(useTypesByTribe, u.tribeId, u.useTypeId);
+
+    const tribes = Array.from(plant.tribeIds)
+      .map((id) => ({ tribe: db.tribes.get(id), useCount: useTypesByTribe.get(id)?.size || 0 }))
+      .filter((item) => item.tribe)
+      .sort((a, b) => b.useCount - a.useCount || a.tribe.name.localeCompare(b.tribe.name));
+
+    return `
+      <ul class="tribe-list">
+        ${tribes
+          .map(({ tribe, useCount }) => {
+            const isOpen = tribe.id === activeTribeId;
+            return `
+              <li class="tribe-item${isOpen ? " is-open" : ""}">
+                <button type="button" class="tribe-row" data-tribe-id="${tribe.id}" aria-expanded="${isOpen}">
+                  <span class="tribe-row__name">${escapeHtml(tribe.name || `Tribe ${tribe.id}`)}</span>
+                  <span class="tribe-row__meta">
+                    <span class="tribe-row__count">${useCount} ${useCount === 1 ? "use" : "uses"}</span>
+                    <span class="tribe-row__toggle" aria-hidden="true">${isOpen ? "−" : "+"}</span>
+                  </span>
+                </button>
+                ${isOpen ? renderTribeDrawer(tribe) : ""}
+              </li>`;
+          })
+          .join("")}
+      </ul>
+      ${renderSourcesSection()}`;
+  }
+
+  function renderPlaceTab() {
+    const { plant, db, loadingDetails } = cardState;
+    if (loadingDetails && !plant.stateIds.length) {
+      return `<p class="plant-card__status">Loading locations…</p>`;
+    }
+    const names = plant.stateIds.map((id) => db.states.get(id)).filter(Boolean);
+    if (!names.length) return `<p class="plant-card__status">No state-level occurrence recorded.</p>`;
+
+    return `<ul class="place-list">${names.map((name) => `<li class="place-list__item">${escapeHtml(name)}</li>`).join("")}</ul>`;
+  }
+
+  function renderCardBody() {
+    const { plant, activeTab } = cardState;
+    if (!plant) return;
+
+    const tabs = [
+      { id: "tribes", label: "Uses by tribe" },
+      { id: "place", label: "Plant location" },
+    ];
+
+    cardEl.innerHTML = `
+      <header class="plant-card__header">
+        <div>
+          <h2 class="plant-card__title">${escapeHtml(plant.commonName || plant.sym)}</h2>
+          ${plant.scientificName ? `<p class="plant-card__sci">${escapeHtml(plant.scientificName)}</p>` : ""}
+          ${plant.inheritedUses ? `<p class="plant-card__inherited">Uses inherited from ${escapeHtml(plant.parentScientificName)}</p>` : ""}
+        </div>
+        <button type="button" class="plant-card__close" data-action="close" aria-label="Close plant card">&times;</button>
+      </header>
+      <nav class="card-tabs" role="tablist" aria-label="Plant card sections">
+        ${tabs
+          .map(
+            (t) =>
+              `<button type="button" role="tab" class="card-tabs__btn${t.id === activeTab ? " is-active" : ""}" aria-selected="${t.id === activeTab}" data-tab="${t.id}">${t.label}</button>`
+          )
+          .join("")}
+      </nav>
+      <div class="plant-card__body">${activeTab === "place" ? renderPlaceTab() : renderTribesTab()}</div>
+    `;
+  }
+
+  function showPlantCard(plant, db, { loadingDetails = false } = {}) {
+    hoveredTribeId = null;
+    const isNewPlant = cardState.plant?.sym !== plant.sym;
+    cardState = {
+      plant,
+      db,
+      loadingDetails,
+      activeTab: isNewPlant ? "tribes" : cardState.activeTab,
+      activeTribeId: isNewPlant ? null : cardState.activeTribeId,
+      sourcesExpanded: isNewPlant ? false : cardState.sourcesExpanded,
+    };
+    cardEl.hidden = false;
+    renderCardBody();
   }
 
   return {
     setActiveCategory,
-    setGrainUI,
+    setView,
     showError,
     showPlantCard,
+    showPlantTooltip,
     showLineTooltip,
   };
 }

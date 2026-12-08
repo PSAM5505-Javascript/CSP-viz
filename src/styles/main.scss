@@ -1,6 +1,5 @@
 $bg-canvas: #0e0d0b;
 $bg-surface: rgba(18, 16, 14, 0.86);
-$bg-surface-solid: #161411;
 
 $ink-primary: #f0ebe0;
 $ink-secondary: #b8afa0;
@@ -29,10 +28,10 @@ $font-body: "Gelasio", Georgia, serif;
 
 @mixin type-h1 {
   font-family: $font-sans;
-  font-size: clamp(1rem, 1.35vw, 1.25rem);
+  font-size: clamp(1.4rem, 2.2vw, 2.1rem);
   font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: 0.08em;
+  line-height: 1.02;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: $ink-primary;
 }
@@ -76,22 +75,13 @@ $font-body: "Gelasio", Georgia, serif;
   color: $ink-muted;
 }
 
-// --- CSS Custom Properties --------------------------------------------------
+// --- CSS Custom Properties (used by scene.js) -----------------------------
 :root {
   --bg-canvas: #{$bg-canvas};
-  --bg-surface: #{$bg-surface};
-  --bg-surface-solid: #{$bg-surface-solid};
   --ink-primary: #{$ink-primary};
   --ink-secondary: #{$ink-secondary};
   --ink-muted: #{$ink-muted};
   --rib-ink: #{$rib-ink};
-  --hairline: #{$hairline};
-  --hairline-strong: #{$hairline-strong};
-  --use-drug: #{$use-drug};
-  --use-dye: #{$use-dye};
-  --use-fiber: #{$use-fiber};
-  --use-food: #{$use-food};
-  --use-other: #{$use-other};
 }
 
 // --- Base Reset -------------------------------------------------------------
@@ -150,15 +140,41 @@ button {
   }
 }
 
-.site-header {
+.hud-left {
   position: fixed;
-  top: 24px;
-  left: 28px;
-  z-index: 10;
+  top: 28px;
+  left: 32px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 22px;
   pointer-events: none;
+}
+
+.site-header {
+  pointer-events: none;
+
+  &__home {
+    display: block;
+    text-align: left;
+    pointer-events: auto;
+    transition: opacity 0.16s ease;
+
+    &:hover {
+      opacity: 0.82;
+    }
+
+    &:focus-visible {
+      outline: 1px solid $hairline-strong;
+      outline-offset: 6px;
+    }
+  }
 
   &__title {
     margin: 0;
+    max-width: 14ch;
+    text-align: left;
     @include type-h1;
   }
 
@@ -166,19 +182,17 @@ button {
     margin: 8px 0 0;
     @include type-micro;
     color: $use-dye;
+    pointer-events: auto;
   }
 }
 
-// --- Plain-Text Use-Type Filter List ----------------------------------------
+// --- Plain-Text Use-Type Filter List / Persistent Color Legend --------------
 .use-nav {
-  position: fixed;
-  top: 76px;
-  left: 28px;
-  z-index: 10;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
+  gap: 9px;
+  pointer-events: auto;
 
   &__item {
     position: relative;
@@ -188,7 +202,7 @@ button {
     padding: 3px 0;
     @include type-h2;
     color: $ink-secondary;
-    opacity: 0.55;
+    opacity: 0.68;
     transition:
       opacity 0.18s ease,
       color 0.18s ease;
@@ -198,15 +212,16 @@ button {
       width: 2px;
       height: 11px;
       background: var(--item-accent, #{$ink-primary});
-      opacity: 0.35;
+      opacity: 0.85;
       transition:
         opacity 0.18s ease,
+        width 0.18s ease,
         height 0.18s ease;
     }
 
     &:hover,
     &:focus-visible {
-      opacity: 0.92;
+      opacity: 1;
       color: $ink-primary;
       outline: none;
     }
@@ -220,7 +235,33 @@ button {
         height: 14px;
       }
     }
+
+    &--all {
+      margin-top: 6px;
+      padding-top: 9px;
+      border-top: 1px solid $hairline;
+    }
   }
+
+  &.is-legend &__item {
+    opacity: 0.92;
+    color: $ink-primary;
+
+    &::before {
+      opacity: 1;
+      width: 3px;
+      height: 13px;
+    }
+
+    &:hover,
+    &:focus-visible {
+      opacity: 1;
+    }
+  }
+}
+
+.use-nav__item[data-category="__all__"] {
+  --item-accent: #{$ink-primary};
 }
 
 @each $name, $hex in $use-colors {
@@ -229,61 +270,12 @@ button {
   }
 }
 
-// --- Compact Lens Header (Tribe View / Use View) ----------------------------
-.lens-header {
-  position: fixed;
-  top: 72px;
-  left: 28px;
-  z-index: 10;
-  display: inline-flex;
-  align-items: center;
-  gap: 16px;
-  padding: 8px 14px;
-  background: $bg-surface;
-  backdrop-filter: blur(12px);
-  border: 1px solid $hairline;
-  border-left: 2px solid var(--lens-accent, #{$ink-primary});
-
-  &__text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  &__kicker {
-    @include type-micro;
-    color: var(--lens-accent, #{$ink-secondary});
-  }
-
-  &__label {
-    @include type-h2;
-    color: $ink-primary;
-  }
-
-  &__clear {
-    padding: 2px 0;
-    @include type-micro;
-    color: $ink-muted;
-    border-bottom: 1px solid $hairline;
-    transition:
-      color 0.15s ease,
-      border-color 0.15s ease;
-
-    &:hover,
-    &:focus-visible {
-      color: $ink-primary;
-      border-bottom-color: $ink-primary;
-      outline: none;
-    }
-  }
-}
-
 // --- Minimal Editorial Plant Card -------------------------------------------
 .plant-card {
   position: fixed;
   top: 24px;
   right: 24px;
-  z-index: 10;
+  z-index: 30;
   width: min(350px, calc(100vw - 48px));
   max-height: calc(100vh - 48px);
   overflow-y: auto;
@@ -353,12 +345,6 @@ button {
     font-size: 0.875rem;
     color: $ink-secondary;
   }
-
-  &__groups {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
 }
 
 .card-tabs {
@@ -398,18 +384,26 @@ button {
   flex-direction: column;
 }
 
+.tribe-item {
+  border-bottom: 1px solid $hairline;
+  transition: border-color 0.15s ease;
+
+  &:hover,
+  &:focus-within,
+  &.is-open {
+    border-bottom-color: $hairline-strong;
+  }
+}
+
 .tribe-row {
   width: 100%;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 0;
+  padding: 9px 0;
   text-align: left;
-  border-bottom: 1px solid $hairline;
-  transition:
-    color 0.15s ease,
-    border-color 0.15s ease;
+  transition: color 0.15s ease;
 
   &__name {
     @include type-body;
@@ -418,148 +412,140 @@ button {
     color: $ink-primary;
   }
 
-  &__count {
+  &__meta {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 10px;
     flex-shrink: 0;
+  }
+
+  &__count {
     @include type-micro;
     font-size: 0.625rem;
     color: $ink-muted;
     transition: color 0.15s ease;
   }
 
+  &__toggle {
+    @include type-micro;
+    width: 10px;
+    text-align: center;
+    color: $ink-muted;
+    transition: color 0.15s ease;
+  }
+
   &:hover,
   &:focus-visible {
-    border-bottom-color: $hairline-strong;
     outline: none;
 
-    .tribe-row__count {
+    .tribe-row__count,
+    .tribe-row__toggle {
       color: $ink-primary;
     }
   }
 }
 
-.use-chip-list {
+.tribe-drawer {
+  padding: 2px 0 12px;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
+  flex-direction: column;
+  gap: 8px;
 
-.use-chip {
-  display: inline-flex;
-  align-items: baseline;
-  padding: 4px 9px;
-  border: 1px solid $hairline;
-  background: rgba(240, 235, 224, 0.02);
-  transition:
-    border-color 0.15s ease,
-    color 0.15s ease,
-    background 0.15s ease;
+  &__use {
+    padding-left: 10px;
+    border-left: 1px solid var(--group-accent, #{$hairline-strong});
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
 
-  &__name {
+  &__sub {
+    @include type-h2;
+    font-size: 0.7rem;
+    color: var(--group-accent, #{$ink-primary});
+  }
+
+  &__notes {
+    margin: 0;
     @include type-body;
-    font-size: 0.875rem;
-    line-height: 1.3;
-  }
-
-  &:hover,
-  &:focus-visible,
-  &.is-active {
-    border-color: var(--group-accent, #{$hairline-strong});
-    background: rgba(240, 235, 224, 0.06);
-    outline: none;
-
-    .use-chip__name {
-      color: var(--group-accent, #{$ink-primary});
-    }
-  }
-}
-
-.use-group {
-  padding-left: 10px;
-  border-left: 1px solid var(--group-accent, #{$hairline-strong});
-
-  &__label {
-    margin: 0 0 7px;
-    @include type-micro;
-    color: var(--group-accent, #{$ink-secondary});
+    font-size: 0.84rem;
+    line-height: 1.44;
+    color: $ink-secondary;
   }
 }
 
 @each $name, $hex in $use-colors {
-  .use-group[data-category="#{$name}"],
-  .use-notes[data-category="#{$name}"] {
+  .tribe-drawer__use[data-category="#{$name}"] {
     --group-accent: #{$hex};
   }
 }
 
-.use-notes {
-  margin-top: 16px;
-  padding-top: 14px;
+.sources-section {
+  margin-top: 14px;
   border-top: 1px solid $hairline;
+}
 
-  &__head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 10px;
+.sources-toggle {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  text-align: left;
+  @include type-micro;
+  color: $ink-muted;
+  transition: color 0.15s ease;
+
+  &__icon {
+    width: 10px;
+    text-align: center;
   }
 
-  &__title {
-    margin: 0;
-    @include type-h2;
-    color: var(--group-accent, #{$ink-primary});
-  }
-
-  &__action {
-    flex-shrink: 0;
-    padding: 2px 0;
-    @include type-micro;
-    color: $ink-secondary;
-    border-bottom: 1px solid $hairline;
-    transition:
-      color 0.15s ease,
-      border-color 0.15s ease;
-
-    &:hover,
-    &:focus-visible {
-      color: $ink-primary;
-      border-bottom-color: $ink-primary;
-      outline: none;
-    }
+  &:hover,
+  &:focus-visible {
+    color: $ink-primary;
+    outline: none;
   }
 }
 
-.provenance-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.sources-drawer {
+  padding: 2px 0 6px;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-.provenance-item {
-  padding-bottom: 10px;
-  border-bottom: 1px solid $hairline;
+.sources-tribe {
+  padding-left: 10px;
+  border-left: 1px solid $hairline;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 
-  &__meta {
+  &__name {
     @include type-micro;
     color: $ink-secondary;
   }
+}
 
-  &__notes {
-    margin: 4px 0 0;
-    @include type-body;
-    font-size: 0.875rem;
+.sources-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+
+  &__uses {
+    @include type-micro;
+    font-size: 0.625rem;
+    color: $ink-secondary;
   }
 
   &__cite {
-    margin: 4px 0 0;
     @include type-body;
     font-style: italic;
-    font-size: 0.8125rem;
-    line-height: 1.45;
-    color: $ink-secondary;
+    font-size: 0.78rem;
+    line-height: 1.4;
+    color: $ink-muted;
   }
 }
 
@@ -571,9 +557,38 @@ button {
   color: $ink-secondary;
 }
 
+.plant-tooltip {
+  position: fixed;
+  z-index: 15;
+  max-width: 260px;
+  padding: 7px 11px;
+  background: $bg-surface;
+  backdrop-filter: blur(10px);
+  border: 1px solid $hairline;
+  border-left: 2px solid $ink-primary;
+  pointer-events: none;
+
+  &__common {
+    font-family: $font-sans;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.25;
+    color: $ink-primary;
+  }
+
+  &__sci {
+    margin-top: 2px;
+    @include type-body;
+    font-style: italic;
+    font-size: 0.78rem;
+    line-height: 1.3;
+    color: $ink-secondary;
+  }
+}
+
 .line-tooltip {
   position: fixed;
-  z-index: 20;
+  z-index: 16;
   max-width: 280px;
   padding: 11px 13px;
   background: $bg-surface;
@@ -610,25 +625,28 @@ button {
 }
 
 @media (max-width: 780px) {
-  .site-header {
+  .hud-left {
     top: 18px;
     left: 18px;
-  }
-
-  .lens-header {
-    top: 56px;
-    left: 18px;
     right: 18px;
-    justify-content: space-between;
+    gap: 12px;
   }
 
   .use-nav {
+    position: fixed;
     top: auto;
     bottom: 18px;
     left: 18px;
+    right: 18px;
     flex-direction: row;
     flex-wrap: wrap;
     gap: 10px 14px;
+
+    &__item--all {
+      margin-top: 0;
+      padding-top: 3px;
+      border-top: 0;
+    }
   }
 
   .plant-card {
