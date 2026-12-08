@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "hyparquet": "^1.34.3",
     "three": "0.186.0"
   },
   "devDependencies": {

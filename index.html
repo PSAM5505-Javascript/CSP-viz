@@ -3,43 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CSP-viz · Culturally Significant Plants Network</title>
+    <title>Culturally Significant Plants</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..600;1,6..96,400..600&family=Gelasio:ital,wght@0,400;0,500;0,600;1,400&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
     <div id="app">
-      <div id="viewport" aria-label="3D plant connections graph"></div>
+      <div id="viewport" aria-label="3D ethnobotanical constellation"></div>
 
-      <header class="hud">
-        <div class="hud__brand">
-          <h1 class="hud__title">Culturally Significant Plants</h1>
-          <span id="hf-status" class="status-pill status-pill--loading">Checking data…</span>
-        </div>
-
-        <div class="hud__controls">
-          <label class="search-box" aria-label="Search plants">
-            <input
-              id="search-input"
-              type="search"
-              placeholder="Search plant, symbol, or family…"
-              autocomplete="off"
-            />
-          </label>
-          <div id="set-filters" class="filter-pills" role="group" aria-label="Plant set"></div>
-          <div id="edge-filters" class="filter-pills" role="group" aria-label="Edge types"></div>
-          <button id="reset-view" class="btn-ghost" type="button">Reset view</button>
-        </div>
+      <header class="site-header">
+        <h1 class="site-header__title">Culturally Significant Plants</h1>
+        <p id="load-error" class="site-header__error" hidden></p>
       </header>
 
-      <aside id="plant-panel" class="panel panel--empty" aria-live="polite">
-        <div class="panel__placeholder">
-          <p class="panel__eyebrow">3D Ethnobotanical Graph</p>
-          <p class="panel__hint">
-            Drag to orbit, scroll to zoom, and click any plant node to inspect its connections and
-            documented uses.
-          </p>
-        </div>
-        <div id="panel-content" class="panel__content" hidden></div>
-      </aside>
+      <nav id="use-filters" class="use-nav" aria-label="Filter by use category"></nav>
+
+      <div id="lens-header" class="lens-header" hidden></div>
+
+      <aside id="plant-card" class="plant-card" aria-live="polite" hidden></aside>
+
+      <div id="line-tooltip" class="line-tooltip" role="tooltip" hidden></div>
     </div>
 
     <script type="module" src="/src/main.js"></script>

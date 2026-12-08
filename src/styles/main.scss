@@ -1,11 +1,131 @@
-$bg-paper: #ebe5d6;
-$ink: #2a2620;
-$ink-muted: #6a6255;
-$surface: rgba(251, 248, 241, 0.88);
-$surface-solid: #fbf8f1;
-$border: rgba(42, 38, 32, 0.16);
-$accent: #4c6b48;
+// ============================================================================
+// CSP-viz Design System
+// Palette: Botanical Tree of Life (d67de4f82ee13d29100613ca94b679b3)
+// Typography: Space Grotesk (geometric sans) + Bodoni Moda (high-contrast Didone)
+// ============================================================================
 
+// --- Colour Tokens ----------------------------------------------------------
+$bg-canvas: #0e0d0b;
+$bg-surface: rgba(18, 16, 14, 0.86);
+$bg-surface-solid: #161411;
+
+$ink-primary: #f0ebe0;
+$ink-secondary: #b8afa0;
+$ink-muted: #766f63;
+$rib-ink: #181512;
+
+$hairline: rgba(240, 235, 224, 0.16);
+$hairline-strong: rgba(240, 235, 224, 0.42);
+
+$use-drug: #d495c5;   // Blossom lavender-pink
+$use-dye: #d96b47;    // Rust coral / vermilion
+$use-fiber: #d99c4a;  // Warm amber / bark ochre
+$use-food: #84a96e;   // Botanical sage green
+$use-other: #6ea5a0;  // Mineral teal
+
+$use-colors: (
+  "Drug": $use-drug,
+  "Dye": $use-dye,
+  "Fiber": $use-fiber,
+  "Food": $use-food,
+  "Other": $use-other,
+);
+
+// --- Font Stacks ------------------------------------------------------------
+$font-sans: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+$font-serif: "Bodoni Moda", "Didot", Georgia, serif;
+$font-body: "Gelasio", Georgia, serif;
+
+// --- Typography Hierarchy (7 Levels) ----------------------------------------
+@mixin type-display {
+  font-family: $font-sans;
+  font-size: clamp(2.25rem, 4.5vw, 4rem);
+  font-weight: 700;
+  line-height: 0.94;
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+  color: $ink-primary;
+}
+
+@mixin type-h1 {
+  font-family: $font-sans;
+  font-size: clamp(1rem, 1.35vw, 1.25rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: $ink-primary;
+}
+
+@mixin type-h2 {
+  font-family: $font-sans;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: $ink-secondary;
+}
+
+@mixin type-plant-title {
+  font-family: $font-sans;
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: $ink-primary;
+}
+
+@mixin type-subhead {
+  font-family: $font-serif;
+  font-size: 1.0625rem;
+  font-weight: 400;
+  font-style: italic;
+  font-optical-sizing: auto;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: $ink-secondary;
+}
+
+@mixin type-body {
+  font-family: $font-body;
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.58;
+  letter-spacing: 0;
+  color: $ink-primary;
+}
+
+@mixin type-micro {
+  font-family: $font-sans;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: $ink-muted;
+}
+
+// --- CSS Custom Properties --------------------------------------------------
+:root {
+  --bg-canvas: #{$bg-canvas};
+  --bg-surface: #{$bg-surface};
+  --bg-surface-solid: #{$bg-surface-solid};
+  --ink-primary: #{$ink-primary};
+  --ink-secondary: #{$ink-secondary};
+  --ink-muted: #{$ink-muted};
+  --rib-ink: #{$rib-ink};
+  --hairline: #{$hairline};
+  --hairline-strong: #{$hairline-strong};
+  --use-drug: #{$use-drug};
+  --use-dye: #{$use-dye};
+  --use-fiber: #{$use-fiber};
+  --use-food: #{$use-food};
+  --use-other: #{$use-other};
+}
+
+// --- Base Reset -------------------------------------------------------------
 *,
 *::before,
 *::after {
@@ -13,28 +133,51 @@ $accent: #4c6b48;
 }
 
 html,
-body,
-#app {
+body {
   margin: 0;
   padding: 0;
   width: 100%;
   height: 100%;
+  background: $bg-canvas;
+  color: $ink-primary;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
   overflow: hidden;
-  background: $bg-paper;
-  color: $ink;
-  font-family:
-    "Inter",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
-  font-size: 14px;
-  line-height: 1.45;
+  @include type-body;
+
+  &.is-prototype {
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+// --- Main 3D App Layout -----------------------------------------------------
+#app {
+  position: relative;
+  width: 100%;
+  height: 100%;
 }
 
 #viewport {
   position: fixed;
   inset: 0;
+  background: $bg-canvas;
 
   canvas {
     display: block;
@@ -43,297 +186,797 @@ body,
   }
 }
 
-.hud {
+.site-header {
   position: fixed;
-  top: 16px;
-  left: 16px;
-  right: 16px;
+  top: 24px;
+  left: 28px;
   z-index: 10;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
   pointer-events: none;
-
-  &__brand,
-  &__controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 12px;
-    background: $surface;
-    backdrop-filter: blur(10px);
-    border: 1px solid $border;
-    border-radius: 12px;
-    pointer-events: auto;
-  }
 
   &__title {
     margin: 0;
-    font-size: 15px;
-    font-weight: 650;
-    letter-spacing: -0.01em;
+    @include type-h1;
+  }
+
+  &__error {
+    margin: 8px 0 0;
+    @include type-micro;
+    color: $use-dye;
   }
 }
 
-.status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 500;
-  border: 1px solid $border;
-  background: rgba(255, 255, 255, 0.55);
-
-  &--live {
-    color: #2c5530;
-    border-color: rgba(44, 85, 48, 0.3);
-    background: rgba(215, 235, 214, 0.7);
-  }
-
-  &--demo {
-    color: #705018;
-    border-color: rgba(112, 80, 24, 0.28);
-    background: rgba(244, 232, 200, 0.8);
-  }
-
-  &--error {
-    color: #7c2d2d;
-    border-color: rgba(124, 45, 45, 0.3);
-    background: rgba(246, 218, 218, 0.8);
-  }
-}
-
-.search-box input {
-  width: 220px;
-  padding: 5px 10px;
-  border: 1px solid $border;
-  border-radius: 8px;
-  background: $surface-solid;
-  color: $ink;
-  font: inherit;
-  font-size: 13px;
-
-  &:focus {
-    outline: 2px solid rgba($accent, 0.35);
-    border-color: $accent;
-  }
-}
-
-.filter-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.filter-pill,
-.btn-ghost {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid $border;
-  background: $surface-solid;
-  color: $ink;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background 0.15s ease,
-    opacity 0.15s ease,
-    border-color 0.15s ease;
-
-  &:hover {
-    border-color: rgba($ink, 0.4);
-  }
-}
-
-.filter-pill {
-  &__swatch {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-  }
-
-  &.is-inactive {
-    opacity: 0.45;
-    background: transparent;
-  }
-
-  &.is-active {
-    background: $ink;
-    color: $surface-solid;
-    border-color: $ink;
-  }
-}
-
-.panel {
+// --- Plain-Text Use-Type Filter List ----------------------------------------
+.use-nav {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
-  top: 78px;
-  width: min(350px, calc(100vw - 32px));
+  top: 76px;
+  left: 28px;
   z-index: 10;
-  padding: 16px;
-  background: $surface;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+
+  &__item {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 3px 0;
+    @include type-h2;
+    color: $ink-secondary;
+    opacity: 0.55;
+    transition:
+      opacity 0.18s ease,
+      color 0.18s ease;
+
+    &::before {
+      content: "";
+      width: 2px;
+      height: 11px;
+      background: var(--item-accent, #{$ink-primary});
+      opacity: 0.35;
+      transition:
+        opacity 0.18s ease,
+        height 0.18s ease;
+    }
+
+    &:hover,
+    &:focus-visible {
+      opacity: 0.92;
+      color: $ink-primary;
+      outline: none;
+    }
+
+    &.is-active {
+      opacity: 1;
+      color: $ink-primary;
+
+      &::before {
+        opacity: 1;
+        height: 14px;
+      }
+    }
+  }
+}
+
+@each $name, $hex in $use-colors {
+  .use-nav__item[data-category="#{$name}"] {
+    --item-accent: #{$hex};
+  }
+}
+
+// --- Compact Lens Header (Tribe View / Use View) ----------------------------
+.lens-header {
+  position: fixed;
+  top: 72px;
+  left: 28px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 14px;
+  background: $bg-surface;
   backdrop-filter: blur(12px);
-  border: 1px solid $border;
-  border-radius: 14px;
+  border: 1px solid $hairline;
+  border-left: 2px solid var(--lens-accent, #{$ink-primary});
+
+  &__text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  &__kicker {
+    @include type-micro;
+    color: var(--lens-accent, #{$ink-secondary});
+  }
+
+  &__label {
+    @include type-h2;
+    color: $ink-primary;
+  }
+
+  &__clear {
+    padding: 2px 0;
+    @include type-micro;
+    color: $ink-muted;
+    border-bottom: 1px solid $hairline;
+    transition:
+      color 0.15s ease,
+      border-color 0.15s ease;
+
+    &:hover,
+    &:focus-visible {
+      color: $ink-primary;
+      border-bottom-color: $ink-primary;
+      outline: none;
+    }
+  }
+}
+
+// --- Minimal Editorial Plant Card -------------------------------------------
+.plant-card {
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  z-index: 10;
+  width: min(350px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
   overflow-y: auto;
-  pointer-events: auto;
-
-  &--empty {
-    top: auto;
-    max-height: 150px;
-  }
-
-  &__eyebrow {
-    margin: 0 0 6px;
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: $ink-muted;
-  }
-
-  &__hint {
-    margin: 0;
-    color: $ink-muted;
-    font-size: 13px;
-  }
+  padding: 20px 22px;
+  background: $bg-surface;
+  backdrop-filter: blur(12px);
+  border: 1px solid $hairline;
 
   &__header {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 12px;
-    padding-bottom: 10px;
-    border-bottom: 1px solid $border;
+    gap: 12px;
+    padding-bottom: 12px;
   }
 
   &__title {
     margin: 0;
-    font-size: 18px;
-    line-height: 1.25;
+    @include type-plant-title;
   }
 
   &__sci {
-    margin: 2px 0 0;
+    margin: 4px 0 0;
+    @include type-body;
     font-style: italic;
+    font-size: 1rem;
+    line-height: 1.35;
+    color: $ink-secondary;
+  }
+
+  &__inherited {
+    margin: 6px 0 0;
+    @include type-body;
+    font-style: italic;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    color: $ink-secondary;
+  }
+
+  &__close {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    @include type-h2;
+    font-size: 1rem;
     color: $ink-muted;
-    font-size: 13px;
+    transition: color 0.15s ease;
+
+    &:hover,
+    &:focus-visible {
+      color: $ink-primary;
+      outline: none;
+    }
   }
 
-  &__meta {
+  &__body {
+    padding-top: 14px;
+  }
+
+  &__status {
+    margin: 0;
+    @include type-body;
+    font-style: italic;
+    font-size: 0.875rem;
+    color: $ink-secondary;
+  }
+
+  &__groups {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 14px;
+    flex-direction: column;
+    gap: 14px;
   }
+}
 
-  &__section {
-    margin-top: 14px;
+.card-tabs {
+  display: flex;
+  gap: 18px;
+  border-bottom: 1px solid $hairline;
 
-    h3 {
-      margin: 0 0 8px;
-      font-size: 12px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: $ink-muted;
+  &__btn {
+    padding: 0 0 8px;
+    @include type-micro;
+    color: $ink-muted;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    transition:
+      color 0.15s ease,
+      border-color 0.15s ease;
+
+    &:hover,
+    &:focus-visible {
+      color: $ink-secondary;
+      outline: none;
+    }
+
+    &.is-active {
+      color: $ink-primary;
+      border-bottom-color: $ink-primary;
     }
   }
 }
 
-.tag {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  background: rgba($ink, 0.07);
-  color: $ink;
-}
-
-.edge-list,
-.use-list {
+.tribe-list,
+.place-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 
-.edge-item {
+.tribe-row {
   width: 100%;
-  text-align: left;
-  padding: 8px 10px;
-  border: 1px solid $border;
-  border-radius: 8px;
-  background: $surface-solid;
-  color: $ink;
-  font: inherit;
-  cursor: pointer;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  text-align: left;
+  border-bottom: 1px solid $hairline;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
 
-  &:hover {
-    border-color: rgba($ink, 0.35);
+  &__name {
+    @include type-body;
+    font-size: 0.9375rem;
+    line-height: 1.35;
+    color: $ink-primary;
   }
 
-  &__kind {
-    font-size: 11px;
-    font-weight: 600;
+  &__count {
+    flex-shrink: 0;
+    @include type-micro;
+    font-size: 0.625rem;
+    color: $ink-muted;
+    transition: color 0.15s ease;
+  }
+
+  &:hover,
+  &:focus-visible {
+    border-bottom-color: $hairline-strong;
+    outline: none;
+
+    .tribe-row__count {
+      color: $ink-primary;
+    }
+  }
+}
+
+.use-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.use-chip {
+  display: inline-flex;
+  align-items: baseline;
+  padding: 4px 9px;
+  border: 1px solid $hairline;
+  background: rgba(240, 235, 224, 0.02);
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background 0.15s ease;
+
+  &__name {
+    @include type-body;
+    font-size: 0.875rem;
+    line-height: 1.3;
+  }
+
+  &:hover,
+  &:focus-visible,
+  &.is-active {
+    border-color: var(--group-accent, #{$hairline-strong});
+    background: rgba(240, 235, 224, 0.06);
+    outline: none;
+
+    .use-chip__name {
+      color: var(--group-accent, #{$ink-primary});
+    }
+  }
+}
+
+.use-group {
+  padding-left: 10px;
+  border-left: 1px solid var(--group-accent, #{$hairline-strong});
+
+  &__label {
+    margin: 0 0 7px;
+    @include type-micro;
+    color: var(--group-accent, #{$ink-secondary});
+  }
+}
+
+@each $name, $hex in $use-colors {
+  .use-group[data-category="#{$name}"],
+  .use-notes[data-category="#{$name}"] {
+    --group-accent: #{$hex};
+  }
+}
+
+.use-notes {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid $hairline;
+
+  &__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  &__title {
+    margin: 0;
+    @include type-h2;
+    color: var(--group-accent, #{$ink-primary});
+  }
+
+  &__action {
+    flex-shrink: 0;
+    padding: 2px 0;
+    @include type-micro;
+    color: $ink-secondary;
+    border-bottom: 1px solid $hairline;
+    transition:
+      color 0.15s ease,
+      border-color 0.15s ease;
+
+    &:hover,
+    &:focus-visible {
+      color: $ink-primary;
+      border-bottom-color: $ink-primary;
+      outline: none;
+    }
+  }
+}
+
+.provenance-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.provenance-item {
+  padding-bottom: 10px;
+  border-bottom: 1px solid $hairline;
+
+  &__meta {
+    @include type-micro;
+    color: $ink-secondary;
+  }
+
+  &__notes {
+    margin: 4px 0 0;
+    @include type-body;
+    font-size: 0.875rem;
+  }
+
+  &__cite {
+    margin: 4px 0 0;
+    @include type-body;
+    font-style: italic;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    color: $ink-secondary;
+  }
+}
+
+.place-list__item {
+  padding: 7px 0;
+  border-bottom: 1px solid $hairline;
+  @include type-body;
+  font-size: 0.875rem;
+  color: $ink-secondary;
+}
+
+.line-tooltip {
+  position: fixed;
+  z-index: 20;
+  max-width: 280px;
+  padding: 11px 13px;
+  background: $bg-surface;
+  backdrop-filter: blur(10px);
+  border: 1px solid $hairline-strong;
+  pointer-events: none;
+
+  &__group + &__group {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid $hairline;
+  }
+
+  &__tribe {
+    @include type-h2;
+    color: $ink-primary;
+  }
+
+  &__use {
+    margin-top: 2px;
+    @include type-body;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    color: $ink-primary;
+  }
+
+  &__plant {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid $hairline;
+    @include type-micro;
     color: $ink-muted;
   }
 }
 
-.use-item {
-  padding: 8px 10px;
-  border: 1px solid $border;
-  border-radius: 8px;
-  background: rgba($surface-solid, 0.75);
-  font-size: 12px;
+// ============================================================================
+// Prototype Still + Typography & Palette Specimen
+// ============================================================================
+.proto-page {
+  min-height: 100vh;
+  background: $bg-canvas;
+  color: $ink-primary;
+}
 
-  &__head {
-    font-weight: 600;
-    margin-bottom: 2px;
+.proto-stage {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  min-height: 620px;
+  overflow: hidden;
+  border-bottom: 1px solid $hairline;
+
+  &__canvas {
+    position: absolute;
+    inset: 0;
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  }
+
+  // Subtle architectural corner brackets (inspired by Space Plants reference)
+  &__frame {
+    position: absolute;
+    inset: 28px;
+    pointer-events: none;
+  }
+
+  &__corner {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    border-color: $hairline-strong;
+    border-style: solid;
+    border-width: 0;
+
+    &--tl {
+      top: 0;
+      left: 0;
+      border-top-width: 1px;
+      border-left-width: 1px;
+    }
+
+    &--tr {
+      top: 0;
+      right: 0;
+      border-top-width: 1px;
+      border-right-width: 1px;
+    }
+
+    &--bl {
+      bottom: 0;
+      left: 0;
+      border-bottom-width: 1px;
+      border-left-width: 1px;
+    }
+
+    &--br {
+      bottom: 0;
+      right: 0;
+      border-bottom-width: 1px;
+      border-right-width: 1px;
+    }
+  }
+
+  &__callouts {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  &__topbar {
+    position: absolute;
+    top: 44px;
+    left: 48px;
+    right: 48px;
+    z-index: 4;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    pointer-events: none;
+  }
+
+  &__index {
+    margin: 0 0 8px;
+    @include type-micro;
+  }
+
+  &__display {
+    margin: 0;
+    max-width: 14ch;
+    @include type-display;
+  }
+
+  &__caption {
+    margin: 12px 0 0;
+    max-width: 34ch;
+    @include type-subhead;
+  }
+
+  &__switcher {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    pointer-events: auto;
+  }
+
+  &__switch-btn {
+    padding: 2px 0;
+    @include type-micro;
+    color: $ink-muted;
+    border-bottom: 1px solid transparent;
+    transition:
+      color 0.15s ease,
+      border-color 0.15s ease;
+
+    &:hover,
+    &:focus-visible {
+      color: $ink-primary;
+      outline: none;
+    }
+
+    &.is-active {
+      color: $ink-primary;
+      border-bottom-color: $ink-primary;
+    }
   }
 
   &__meta {
-    color: $ink-muted;
-    font-size: 11px;
+    position: absolute;
+    left: 48px;
+    right: 48px;
+    bottom: 44px;
+    z-index: 4;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    pointer-events: none;
+  }
+
+  &__sci-block {
+    max-width: 42ch;
+  }
+
+  &__common {
+    margin: 0;
+    @include type-plant-title;
+  }
+
+  &__sci {
+    margin: 4px 0 0;
+    @include type-subhead;
+  }
+
+  &__desc {
+    margin: 10px 0 0;
+    @include type-body;
+    color: $ink-secondary;
+  }
+
+  &__uses {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+  }
+
+  &__use-line {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    @include type-micro;
+    color: $ink-secondary;
+  }
+
+  &__use-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
   }
 }
 
-.edge-label {
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(251, 248, 241, 0.92);
-  border: 1px solid rgba(42, 38, 32, 0.25);
-  color: $ink;
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
-  user-select: none;
+.proto-specimen {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 64px 48px 88px;
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 64px;
+
+  &__heading {
+    margin: 0 0 28px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid $hairline;
+    @include type-h2;
+  }
 }
 
-@media (max-width: 720px) {
-  .panel {
+.type-scale {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+
+  &__row {
+    padding-bottom: 18px;
+    border-bottom: 1px solid $hairline;
+  }
+
+  &__spec {
+    margin: 0 0 8px;
+    @include type-micro;
+  }
+
+  &__sample--display {
+    @include type-display;
+    font-size: clamp(2rem, 3.2vw, 3rem);
+  }
+
+  &__sample--h1 {
+    @include type-h1;
+  }
+
+  &__sample--h2 {
+    @include type-h2;
+  }
+
+  &__sample--plant {
+    @include type-plant-title;
+  }
+
+  &__sample--subhead {
+    @include type-subhead;
+  }
+
+  &__sample--body {
+    @include type-body;
+  }
+
+  &__sample--micro {
+    @include type-micro;
+  }
+}
+
+.palette-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.swatch {
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid $hairline;
+
+  &__chip {
+    width: 44px;
+    height: 28px;
+    border: 1px solid $hairline-strong;
+  }
+
+  &__name {
+    @include type-h2;
+    color: $ink-primary;
+  }
+
+  &__role {
+    margin-top: 2px;
+    @include type-subhead;
+    font-size: 0.9375rem;
+  }
+
+  &__hex {
+    @include type-micro;
+  }
+}
+
+// --- Responsive -------------------------------------------------------------
+@media (max-width: 780px) {
+  .site-header {
+    top: 18px;
+    left: 18px;
+  }
+
+  .lens-header {
+    top: 56px;
+    left: 18px;
+    right: 18px;
+    justify-content: space-between;
+  }
+
+  .use-nav {
     top: auto;
-    left: 16px;
-    right: 16px;
+    bottom: 18px;
+    left: 18px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+  }
+
+  .plant-card {
+    top: auto;
+    bottom: 58px;
+    left: 18px;
+    right: 18px;
     width: auto;
-    max-height: 44vh;
+    max-height: 46vh;
+  }
+
+  .proto-stage__topbar,
+  .proto-stage__meta {
+    left: 28px;
+    right: 28px;
+  }
+
+  .proto-specimen {
+    grid-template-columns: 1fr;
+    padding: 40px 24px 64px;
+    gap: 40px;
   }
 }

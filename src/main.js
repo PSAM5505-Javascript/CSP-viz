@@ -1,140 +1,300 @@
 import "./styles/main.scss";
-import { checkDatasetHealth, fetchGraphSnapshot } from "./api/hfClient.js";
-import { fetchManifest, loadPlantModel } from "./api/rendersClient.js";
-import { computeLayout } from "./graph/layout.js";
-import { GraphScene } from "./scene/GraphScene.js";
-import { createPanel } from "./ui/panel.js";
-
-function filterBySet(allPlants, allEdges, setId) {
-  const plants =
-    setId === "gold"
-      ? allPlants.filter((p) => p.set === "gold")
-      : setId === "gold12"
-        ? allPlants.filter((p) => p.set === "gold" || p.set === "gold2")
-        : allPlants;
-  const keep = new Set(plants.map((p) => p.sym));
-  const edges = allEdges.filter((e) => keep.has(e.from) && keep.has(e.to));
-  return { plants, edges };
-}
+import {
+  fetchDatabase,
+  fetchDetails,
+  getPlantConnections,
+  getUseViewEdges,
+  loadPlantModel,
+  runWithConcurrency,
+} from "./api.js";
+import { PlantScene, getUseColor } from "./scene.js";
+import { createUI } from "./ui.js";
 
 async function init() {
   const viewport = document.getElementById("viewport");
-  let fullGraph = { plants: [], edges: [], source: "demo" };
-  let plantsBySym = new Map();
-  let currentEdges = [];
-  let manifest = { baseUrl: "", plants: [], ok: false };
-  let entriesBySym = new Map();
-  let liveHf = false;
-  let focusedSym = null;
+  let database = null;
+  let detailsReady = false;
+  let grain = "overview";
+  let activeCategory = null;
+  let activeUseTypeId = null;
+  let selectedSym = null;
+  let lineTooltipOpen = false;
+  let selectionGen = 0;
 
-  const nodeModelCache = new Map();
-  const fullModelCache = new Map();
-
-  async function ensureModel(sym, preferNode) {
-    const cache = preferNode ? nodeModelCache : fullModelCache;
-    if (cache.has(sym)) return cache.get(sym);
-    const entry = entriesBySym.get(sym);
-    if (!entry) return null;
-    const promise = loadPlantModel(entry, manifest.baseUrl, { preferNode });
-    cache.set(sym, promise);
-    return promise;
+  function downgradeSelectedModel(sym) {
+    if (!sym || !database) return;
+    const prevPlant = database.plantsBySym.get(sym);
+    if (!prevPlant?.manifestEntry) return;
+    loadPlantModel(prevPlant.manifestEntry, { preferNode: true })
+      .then((group) => {
+        if (selectedSym !== sym) {
+          scene.setNodeModel(sym, group, prevPlant.manifestEntry);
+        }
+      })
+      .catch(() => {});
   }
 
-  async function focusPlant(plant) {
-    const prevSym = focusedSym;
-    focusedSym = plant?.sym || null;
-
-    if (prevSym && prevSym !== focusedSym && entriesBySym.has(prevSym)) {
-      ensureModel(prevSym, true)
-        .then((group) => group && scene.setNodeModel(prevSym, group, entriesBySym.get(prevSym)))
-        .catch(() => {});
-    }
-
-    if (focusedSym && entriesBySym.has(focusedSym)) {
-      const targetSym = focusedSym;
-      ensureModel(targetSym, false)
-        .then((group) => {
-          if (group && focusedSym === targetSym) {
-            scene.setNodeModel(targetSym, group, entriesBySym.get(targetSym));
-          }
-        })
-        .catch((err) => console.warn(`[renders] Full model failed for ${targetSym}:`, err));
-    }
-
-    await panel.showPlant(plant, currentEdges, plantsBySym, { liveHf });
+  function formatUseViewTooltip(info) {
+    const ut = database.db.useTypes.get(activeUseTypeId);
+    const useLabel = ut ? `${ut.category} · ${ut.subcategory}` : "Shared use";
+    const tribeNames = info.tribeIds
+      .map((id) => database.db.tribes.get(id)?.name || `Tribe ${id}`)
+      .sort();
+    const plantA = database.plantsBySym.get(info.a)?.commonName || info.a;
+    const plantB = database.plantsBySym.get(info.b)?.commonName || info.b;
+    return {
+      groups: tribeNames.map((tribeName) => ({ tribeName, subcategories: [useLabel] })),
+      connectedPlant: `${plantA} — ${plantB}`,
+      clientX: info.clientX,
+      clientY: info.clientY,
+    };
   }
 
-  const scene = new GraphScene(viewport, {
-    onSelect: (plant) => focusPlant(plant),
+  function formatFocusTooltip(info) {
+    const byTribe = new Map();
+    for (const pair of info.pairs) {
+      const tribeName = database.db.tribes.get(pair.tribeId)?.name || `Tribe ${pair.tribeId}`;
+      const sub = database.db.useTypes.get(pair.useTypeId)?.subcategory;
+      if (!byTribe.has(tribeName)) byTribe.set(tribeName, new Set());
+      if (sub) byTribe.get(tribeName).add(sub);
+    }
+
+    const groups = Array.from(byTribe.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([tribeName, subs]) => ({
+        tribeName,
+        subcategories: Array.from(subs).sort(),
+      }));
+
+    return {
+      groups,
+      connectedPlant: database.plantsBySym.get(info.b)?.commonName || info.b,
+      clientX: info.clientX,
+      clientY: info.clientY,
+    };
+  }
+
+  const scene = new PlantScene(viewport, {
+    onSelect: (plant) => {
+      if (plant) {
+        enterPlantFocus(plant.sym);
+        return;
+      }
+      if (lineTooltipOpen) {
+        lineTooltipOpen = false;
+        ui.showLineTooltip(null);
+        scene.clearLineHighlight();
+        return;
+      }
+      if (grain === "plant") {
+        enterOverview(activeCategory);
+      }
+    },
+    onHoverLine: (info) => {
+      if (!info || !database) {
+        if (!lineTooltipOpen) ui.showLineTooltip(null);
+        return;
+      }
+      if (grain === "use") {
+        ui.showLineTooltip(formatUseViewTooltip(info));
+      }
+    },
+    onClickLine: (info) => {
+      if (!info || !database) return;
+      lineTooltipOpen = true;
+      if (grain === "plant" && info.pairs) {
+        ui.showLineTooltip(formatFocusTooltip(info));
+      } else if (grain === "use" && info.tribeIds) {
+        ui.showLineTooltip(formatUseViewTooltip(info));
+      }
+    },
   });
 
-  function applySet(setId) {
-    const { plants, edges } = filterBySet(fullGraph.plants, fullGraph.edges, setId);
-    plantsBySym = new Map(plants.map((p) => [p.sym, p]));
-    currentEdges = edges;
-    focusedSym = null;
+  const ui = createUI({
+    onToggleCategory: (category) => {
+      const next = activeCategory === category ? null : category;
+      enterOverview(next);
+    },
+    onSelectTribe: (tribeId) => enterTribeView(tribeId),
+    onHoverTribe: (tribeId) => {
+      if (grain !== "plant") return;
+      if (lineTooltipOpen) {
+        lineTooltipOpen = false;
+        ui.showLineTooltip(null);
+      }
+      scene.highlightTribeLines(tribeId);
+    },
+    onSelectUse: (useTypeId) => enterUseView(useTypeId),
+    onCloseCard: () => enterOverview(activeCategory),
+    onClearLens: () => enterOverview(null),
+  });
 
-    const positions = computeLayout(plants, edges);
-    scene.setGraph(plants, edges, positions);
-    panel.showPlant(null, currentEdges, plantsBySym, { liveHf });
+  function enterOverview(category = null) {
+    if (!database) return;
+    const prevSym = selectedSym;
+    selectedSym = null;
+    lineTooltipOpen = false;
+    activeUseTypeId = null;
+    selectionGen++;
+    downgradeSelectedModel(prevSym);
 
-    const prefix =
-      fullGraph.source === "huggingface"
-        ? liveHf
-          ? "HF live"
-          : "HF snapshot"
-        : fullGraph.source === "local"
-          ? "Gold bake"
-          : "Demo";
-    panel.setStatus(
-      fullGraph.source === "demo" ? "demo" : "live",
-      `${prefix} · ${plants.length} plants`
-    );
+    grain = "overview";
+    activeCategory = category;
 
-    if (manifest.ok && manifest.plants.length) {
-      for (const plant of plants) {
-        if (!entriesBySym.has(plant.sym)) continue;
-        ensureModel(plant.sym, true)
-          .then((group) => {
-            if (group && plantsBySym.has(plant.sym) && focusedSym !== plant.sym) {
-              scene.setNodeModel(plant.sym, group, entriesBySym.get(plant.sym));
-            }
-          })
-          .catch((err) => console.warn(`[renders] Node model failed for ${plant.sym}:`, err));
+    const categorySyms = category
+      ? new Set(database.plants.filter((p) => p.categories.has(category)).map((p) => p.sym))
+      : null;
+
+    scene.setOverview(category, categorySyms);
+    ui.setActiveCategory(category);
+    ui.setGrainUI("overview");
+    ui.showLineTooltip(null);
+  }
+
+  async function enterPlantFocus(sym) {
+    if (!database) return;
+    const plant = database.plantsBySym.get(sym);
+    if (!plant) return;
+
+    const prevSym = selectedSym;
+    selectedSym = sym;
+    lineTooltipOpen = false;
+    activeUseTypeId = null;
+    const gen = ++selectionGen;
+    if (prevSym && prevSym !== sym) {
+      downgradeSelectedModel(prevSym);
+    }
+
+    grain = "plant";
+    const connections = getPlantConnections(sym, database);
+    scene.setPlantFocus(sym, connections.edges);
+    ui.setGrainUI("plant");
+    ui.showLineTooltip(null);
+    ui.showPlantCard(plant, database.db, {
+      byTribe: connections.byTribe,
+      loadingDetails: !detailsReady,
+    });
+
+    loadPlantModel(plant.manifestEntry, { preferNode: false })
+      .then((group) => {
+        if (gen === selectionGen && selectedSym === sym) {
+          scene.setNodeModel(sym, group, plant.manifestEntry);
+        }
+      })
+      .catch(() => {});
+
+    try {
+      await fetchDetails();
+      detailsReady = true;
+      if (gen === selectionGen && selectedSym === sym && grain === "plant") {
+        ui.showPlantCard(plant, database.db, {
+          byTribe: connections.byTribe,
+          loadingDetails: false,
+        });
+      }
+    } catch (err) {
+      if (gen === selectionGen && grain === "plant") {
+        ui.showError(`Unable to load plant details: ${err.message}`);
       }
     }
   }
 
-  const panel = createPanel({
-    onFilterChange: (kinds) => scene.setVisibleKinds(kinds),
-    onSetChange: (setId) => applySet(setId),
-    onSearch: (query) => scene.setSearchQuery(query),
-    onReset: () => {
-      scene.resetView();
-      focusPlant(null);
-    },
-    onJumpToPlant: (sym) => {
-      scene.selectNode(sym, { focus: true });
-      focusPlant(plantsBySym.get(sym) || null);
-    },
+  async function enterTribeView(tribeId) {
+    if (!database) return;
+    const prevSym = selectedSym;
+    selectedSym = null;
+    lineTooltipOpen = false;
+    activeUseTypeId = null;
+    const gen = ++selectionGen;
+    downgradeSelectedModel(prevSym);
+
+    activeCategory = null;
+    ui.setActiveCategory(null);
+    ui.showLineTooltip(null);
+    grain = "tribe";
+
+    try {
+      await fetchDetails();
+      detailsReady = true;
+      if (gen !== selectionGen || grain !== "tribe") return;
+
+      const tribe = database.db.tribes.get(tribeId);
+      if (!tribe) return;
+
+      scene.setTribeView(tribe.plantIds);
+      ui.setGrainUI("tribe", {
+        name: tribe.name || `Tribe ${tribe.id}`,
+        count: tribe.plantIds.size,
+      });
+    } catch (err) {
+      ui.showError(`Unable to load tribe view: ${err.message}`);
+    }
+  }
+
+  async function enterUseView(useTypeId) {
+    if (!database) return;
+    const prevSym = selectedSym;
+    selectedSym = null;
+    lineTooltipOpen = false;
+    activeUseTypeId = useTypeId;
+    const gen = ++selectionGen;
+    downgradeSelectedModel(prevSym);
+
+    activeCategory = null;
+    ui.setActiveCategory(null);
+    ui.showLineTooltip(null);
+    grain = "use";
+
+    try {
+      await fetchDetails();
+      detailsReady = true;
+      if (gen !== selectionGen || grain !== "use") return;
+
+      const useType = database.db.useTypes.get(useTypeId);
+      if (!useType) return;
+
+      const edges = getUseViewEdges(useTypeId, database);
+      scene.setUseView(useType.plantIds, edges, getUseColor(useType.category));
+      ui.setGrainUI("use", {
+        category: useType.category,
+        subcategory: useType.subcategory,
+        count: useType.plantIds.size,
+      });
+    } catch (err) {
+      ui.showError(`Unable to load use view: ${err.message}`);
+    }
+  }
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      enterOverview(null);
+    }
   });
 
-  const [graph, health, loadedManifest] = await Promise.all([
-    fetchGraphSnapshot(),
-    checkDatasetHealth(),
-    fetchManifest(),
-  ]);
+  try {
+    database = await fetchDatabase();
+    scene.setPlants(database.plants);
+    ui.setGrainUI("overview");
 
-  fullGraph = graph;
-  manifest = loadedManifest;
-  entriesBySym = new Map(manifest.plants.map((entry) => [entry.sym, entry]));
-  liveHf = graph.source === "huggingface" && health.ok;
+    fetchDetails()
+      .then(() => {
+        detailsReady = true;
+      })
+      .catch(() => {});
 
-  const hasGoldSet = graph.plants.some((p) => p.set === "gold");
-  panel.initSetSelector(hasGoldSet, "gold");
-  applySet(hasGoldSet ? "gold" : "all");
+    await runWithConcurrency(database.manifestEntries, 10, async (entry) => {
+      try {
+        const group = await loadPlantModel(entry, { preferNode: true });
+        if (selectedSym !== entry.sym) {
+          scene.setNodeModel(entry.sym, group, entry);
+        }
+      } catch (err) {
+        console.warn(`[CSP-viz] Render skipped for ${entry.sym}:`, err.message);
+      }
+    });
+  } catch (err) {
+    ui.showError(`Failed to load Hugging Face botanical data: ${err.message}`);
+  }
 }
 
-init().catch((err) => {
-  console.error("[CSP-viz] Initialization failed:", err);
-});
+init();
