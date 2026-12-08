@@ -4,7 +4,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { RENDERS_BASE, USE_CATEGORIES } from "./api.js";
 
-// --- Constants & Theme ---
+// Constants and theme
 
 const NODE_HEIGHT = 1.25;
 const OVERVIEW_CAMERA_POS = new THREE.Vector3(-0.6, 0.3, 25.0);
@@ -21,7 +21,7 @@ function getThemeColor(varName) {
   return getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
 }
 
-// --- Botanical Shader & Model Loader ---
+// Botanical shader and model loader
 
 function createBotanicalMaterial(isBlade) {
   const bgColor = new THREE.Color(getThemeColor("--bg-canvas"));
@@ -154,7 +154,7 @@ export function loadPlantModel(entry, { preferNode = true } = {}) {
   return promise;
 }
 
-// --- 3D Layout Helpers ---
+// 3D layout helpers
 
 function hashSeed(str) {
   let h = 2166136261;
@@ -305,7 +305,7 @@ function computeOverviewLayout(plants) {
   return new Map(ordered.map((item) => [item.sym, item.pos]));
 }
 
-// --- Connection Curves ---
+// Connection curves
 
 function getNodeBasePosition(node, out) {
   const pos = node.holder.position;
@@ -335,7 +335,7 @@ function writeCurvePositions(attr, geo, start, end) {
   geo.boundingSphere = null;
 }
 
-// --- PlantScene Class ---
+// PlantScene class
 
 export class PlantScene {
   constructor(container, { onSelect, onHoverPlant, onHoverLine, onClickLine } = {}) {
@@ -358,8 +358,7 @@ export class PlantScene {
     this._inkHex = getThemeColor("--ink-primary");
     this._neutralLineHex = getThemeColor("--ink-secondary");
     const bgHex = getThemeColor("--bg-canvas");
-    const dotHex = getThemeColor("--ink-muted");
-    this._dotHex = dotHex;
+    this._dotHex = getThemeColor("--ink-muted");
 
     // Scene, camera, renderer, controls
     this.scene = new THREE.Scene();
@@ -438,7 +437,7 @@ export class PlantScene {
     this._animate();
   }
 
-  // --- Plant Nodes ---
+  // Plant nodes
 
   setPlants(plants) {
     this._clearGroup(this.nodeGroup);
@@ -548,7 +547,7 @@ export class PlantScene {
     };
   }
 
-  // --- Overview & Focus Modes ---
+  // Overview and focus modes
 
   setOverview(categorySyms = null) {
     this._clearLines();
@@ -663,7 +662,7 @@ export class PlantScene {
     this._cameraGoal = new THREE.Vector3(offsetX, 0.35, 8.6);
   }
 
-  // --- Connection Lines & Highlighting ---
+  // Connection lines and highlighting
 
   _buildLines(edges) {
     this._clearLines();
@@ -764,7 +763,7 @@ export class PlantScene {
     this._clearGroup(this.lineGroup);
   }
 
-  // --- Hover & Click Raycasting ---
+  // Hover and click raycasting
 
   _setRayFromEvent(event) {
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -878,7 +877,7 @@ export class PlantScene {
     this.onSelect?.(null);
   }
 
-  // --- Resize & Animation Loop ---
+  // Resize and animation loop
 
   resize() {
     const w = this.container.clientWidth || window.innerWidth || 1;

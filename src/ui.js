@@ -1,6 +1,6 @@
 import { USE_CATEGORIES } from "./api.js";
 
-// --- Helpers ---
+// Helpers
 
 function escapeHtml(text) {
   return String(text ?? "")
@@ -15,7 +15,7 @@ function addToSetMap(map, key, val) {
   if (val !== undefined && val !== null) map.get(key).add(val);
 }
 
-// --- UI Controller ---
+// UI controller
 
 export function createUI({ onGoHome, onToggleCategory, onHoverTribe, onPinTribe, onCloseCard }) {
   const homeResetEl = document.getElementById("home-reset");
@@ -117,7 +117,7 @@ export function createUI({ onGoHome, onToggleCategory, onHoverTribe, onPinTribe,
     onHoverTribe(null);
   });
 
-  // --- Navigation & Tooltips ---
+  // Navigation and tooltips
 
   function setActiveCategory(category) {
     const activeVal = category ?? "__all__";
@@ -220,7 +220,7 @@ export function createUI({ onGoHome, onToggleCategory, onHoverTribe, onPinTribe,
     positionTooltip(lineTooltipEl, info.clientX, info.clientY);
   }
 
-  // --- Plant Card Rendering ---
+  // Plant card rendering
 
   function renderTribeDrawer(tribe) {
     const { plant, db, loadingDetails } = cardState;
@@ -232,14 +232,12 @@ export function createUI({ onGoHome, onToggleCategory, onHoverTribe, onPinTribe,
       addToSetMap(usesByType, u.useTypeId, (u.notes || "").trim() || null);
     }
 
-    const catOrder = new Map(USE_CATEGORIES.map((c, idx) => [c, idx]));
+    const catIdx = (c) => USE_CATEGORIES.indexOf(c) + 1 || 99;
     const usesHtml = Array.from(usesByType.entries())
       .map(([id, notes]) => ({ ut: db.useTypes.get(id), notes: Array.from(notes) }))
       .filter((item) => item.ut)
       .sort(
-        (a, b) =>
-          (catOrder.get(a.ut.category) ?? 99) - (catOrder.get(b.ut.category) ?? 99) ||
-          a.ut.subcategory.localeCompare(b.ut.subcategory)
+        (a, b) => catIdx(a.ut.category) - catIdx(b.ut.category) || a.ut.subcategory.localeCompare(b.ut.subcategory)
       )
       .map(
         ({ ut, notes }) => `

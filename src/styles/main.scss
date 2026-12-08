@@ -1,3 +1,6 @@
+@use "sass:map";
+
+// Theme
 $bg-canvas: #0e0d0b;
 $bg-surface: rgba(18, 16, 14, 0.86);
 
@@ -9,32 +12,16 @@ $rib-ink: #181512;
 $hairline: rgba(240, 235, 224, 0.16);
 $hairline-strong: rgba(240, 235, 224, 0.42);
 
-$use-drug: #d495c5;
-$use-dye: #d96b47;
-$use-fiber: #d99c4a;
-$use-food: #84a96e;
-$use-other: #6ea5a0;
-
 $use-colors: (
-  "Drug": $use-drug,
-  "Dye": $use-dye,
-  "Fiber": $use-fiber,
-  "Food": $use-food,
-  "Other": $use-other,
+  "Drug": #d495c5,
+  "Dye": #d96b47,
+  "Fiber": #d99c4a,
+  "Food": #84a96e,
+  "Other": #6ea5a0,
 );
 
 $font-sans: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
 $font-body: "Gelasio", Georgia, serif;
-
-@mixin type-h1 {
-  font-family: $font-sans;
-  font-size: clamp(1.4rem, 2.2vw, 2.1rem);
-  font-weight: 700;
-  line-height: 1.02;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: $ink-primary;
-}
 
 @mixin type-h2 {
   font-family: $font-sans;
@@ -46,21 +33,11 @@ $font-body: "Gelasio", Georgia, serif;
   color: $ink-secondary;
 }
 
-@mixin type-plant-title {
-  font-family: $font-sans;
-  font-size: 1.375rem;
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: -0.015em;
-  color: $ink-primary;
-}
-
 @mixin type-body {
   font-family: $font-body;
   font-size: 0.9375rem;
   font-weight: 400;
   line-height: 1.58;
-  letter-spacing: 0;
   color: $ink-primary;
 }
 
@@ -75,7 +52,6 @@ $font-body: "Gelasio", Georgia, serif;
   color: $ink-muted;
 }
 
-// --- CSS Custom Properties (used by scene.js) -----------------------------
 :root {
   --bg-canvas: #{$bg-canvas};
   --ink-primary: #{$ink-primary};
@@ -84,7 +60,7 @@ $font-body: "Gelasio", Georgia, serif;
   --rib-ink: #{$rib-ink};
 }
 
-// --- Base Reset -------------------------------------------------------------
+// Base
 *,
 *::before,
 *::after {
@@ -121,7 +97,7 @@ button {
   display: none !important;
 }
 
-// --- Main 3D App Layout -----------------------------------------------------
+// Layout
 #app {
   position: relative;
   width: 100%;
@@ -153,8 +129,6 @@ button {
 }
 
 .site-header {
-  pointer-events: none;
-
   &__home {
     display: block;
     text-align: left;
@@ -175,18 +149,24 @@ button {
     margin: 0;
     max-width: 14ch;
     text-align: left;
-    @include type-h1;
+    font-family: $font-sans;
+    font-size: clamp(1.4rem, 2.2vw, 2.1rem);
+    font-weight: 700;
+    line-height: 1.02;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: $ink-primary;
   }
 
   &__error {
     margin: 8px 0 0;
     @include type-micro;
-    color: $use-dye;
+    color: map.get($use-colors, "Dye");
     pointer-events: auto;
   }
 }
 
-// --- Plain-Text Use-Type Filter List / Persistent Color Legend --------------
+// Category nav
 .use-nav {
   display: flex;
   flex-direction: column;
@@ -203,20 +183,15 @@ button {
     @include type-h2;
     color: $ink-secondary;
     opacity: 0.68;
-    transition:
-      opacity 0.18s ease,
-      color 0.18s ease;
+    transition: opacity 0.18s ease, color 0.18s ease;
 
     &::before {
       content: "";
       width: 2px;
       height: 11px;
-      background: var(--item-accent, #{$ink-primary});
+      background: var(--accent, #{$ink-primary});
       opacity: 0.85;
-      transition:
-        opacity 0.18s ease,
-        width 0.18s ease,
-        height 0.18s ease;
+      transition: opacity 0.18s ease, width 0.18s ease, height 0.18s ease;
     }
 
     &:hover,
@@ -252,25 +227,16 @@ button {
       width: 3px;
       height: 13px;
     }
-
-    &:hover,
-    &:focus-visible {
-      opacity: 1;
-    }
   }
-}
-
-.use-nav__item[data-category="__all__"] {
-  --item-accent: #{$ink-primary};
 }
 
 @each $name, $hex in $use-colors {
-  .use-nav__item[data-category="#{$name}"] {
-    --item-accent: #{$hex};
+  [data-category="#{$name}"] {
+    --accent: #{$hex};
   }
 }
 
-// --- Minimal Editorial Plant Card -------------------------------------------
+// Plant card
 .plant-card {
   position: fixed;
   top: 24px;
@@ -294,25 +260,37 @@ button {
 
   &__title {
     margin: 0;
-    @include type-plant-title;
+    font-family: $font-sans;
+    font-size: 1.375rem;
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+    color: $ink-primary;
+  }
+
+  &__sci,
+  &__inherited,
+  &__status {
+    @include type-body;
+    font-style: italic;
+    color: $ink-secondary;
   }
 
   &__sci {
     margin: 4px 0 0;
-    @include type-body;
-    font-style: italic;
     font-size: 1rem;
     line-height: 1.35;
-    color: $ink-secondary;
   }
 
   &__inherited {
     margin: 6px 0 0;
-    @include type-body;
-    font-style: italic;
     font-size: 0.875rem;
     line-height: 1.4;
-    color: $ink-secondary;
+  }
+
+  &__status {
+    margin: 0;
+    font-size: 0.875rem;
   }
 
   &__close {
@@ -337,14 +315,6 @@ button {
   &__body {
     padding-top: 14px;
   }
-
-  &__status {
-    margin: 0;
-    @include type-body;
-    font-style: italic;
-    font-size: 0.875rem;
-    color: $ink-secondary;
-  }
 }
 
 .card-tabs {
@@ -358,9 +328,7 @@ button {
     color: $ink-muted;
     border-bottom: 2px solid transparent;
     margin-bottom: -1px;
-    transition:
-      color 0.15s ease,
-      border-color 0.15s ease;
+    transition: color 0.15s ease, border-color 0.15s ease;
 
     &:hover,
     &:focus-visible {
@@ -376,7 +344,8 @@ button {
 }
 
 .tribe-list,
-.place-list {
+.place-list,
+.line-tooltip__uses {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -419,19 +388,20 @@ button {
     flex-shrink: 0;
   }
 
-  &__count {
+  &__count,
+  &__toggle {
     @include type-micro;
-    font-size: 0.625rem;
     color: $ink-muted;
     transition: color 0.15s ease;
   }
 
+  &__count {
+    font-size: 0.625rem;
+  }
+
   &__toggle {
-    @include type-micro;
     width: 10px;
     text-align: center;
-    color: $ink-muted;
-    transition: color 0.15s ease;
   }
 
   &:hover,
@@ -453,7 +423,7 @@ button {
 
   &__use {
     padding-left: 10px;
-    border-left: 1px solid var(--group-accent, #{$hairline-strong});
+    border-left: 1px solid var(--accent, #{$hairline-strong});
     display: flex;
     flex-direction: column;
     gap: 3px;
@@ -462,7 +432,7 @@ button {
   &__sub {
     @include type-h2;
     font-size: 0.7rem;
-    color: var(--group-accent, #{$ink-primary});
+    color: var(--accent, #{$ink-primary});
   }
 
   &__notes {
@@ -471,13 +441,6 @@ button {
     font-size: 0.84rem;
     line-height: 1.44;
     color: $ink-secondary;
-  }
-}
-
-@each $name, $hex in $use-colors {
-  .tribe-drawer__use[data-category="#{$name}"],
-  .line-tooltip__use[data-category="#{$name}"] {
-    --group-accent: #{$hex};
   }
 }
 
@@ -523,13 +486,14 @@ button {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
 
-  &__name {
-    @include type-body;
-    font-size: 0.8125rem;
-    line-height: 1.3;
-    color: $ink-primary;
-  }
+.sources-tribe__name,
+.line-tooltip__tribe {
+  @include type-body;
+  font-size: 0.8125rem;
+  line-height: 1.3;
+  color: $ink-primary;
 }
 
 .sources-entry {
@@ -560,16 +524,21 @@ button {
   color: $ink-secondary;
 }
 
-.plant-tooltip {
+// Tooltips
+.plant-tooltip,
+.line-tooltip {
   position: fixed;
+  background: $bg-surface;
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+}
+
+.plant-tooltip {
   z-index: 15;
   max-width: 210px;
   padding: 5px 9px;
-  background: $bg-surface;
-  backdrop-filter: blur(10px);
   border: 1px solid $hairline;
   border-left: 2px solid $ink-primary;
-  pointer-events: none;
 
   &__common {
     font-family: $font-sans;
@@ -591,14 +560,10 @@ button {
 }
 
 .line-tooltip {
-  position: fixed;
   z-index: 16;
   max-width: 220px;
   padding: 8px 10px;
-  background: $bg-surface;
-  backdrop-filter: blur(10px);
   border: 1px solid $hairline-strong;
-  pointer-events: none;
 
   &__group + &__group {
     margin-top: 6px;
@@ -606,19 +571,8 @@ button {
     border-top: 1px solid $hairline;
   }
 
-  &__tribe {
-    @include type-body;
-    font-size: 0.8125rem;
-    line-height: 1.3;
-    color: $ink-primary;
-  }
-
   &__uses {
-    list-style: none;
-    margin: 3px 0 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
+    margin-top: 3px;
     gap: 2px;
   }
 
@@ -627,7 +581,7 @@ button {
     font-size: 0.625rem;
     line-height: 1.25;
     letter-spacing: 0.11em;
-    color: var(--group-accent, #{$ink-secondary});
+    color: var(--accent, #{$ink-secondary});
     opacity: 0.78;
   }
 
@@ -644,6 +598,7 @@ button {
   }
 }
 
+// Mobile
 @media (max-width: 780px) {
   .hud-left {
     top: 18px;

@@ -1,10 +1,12 @@
-# CSP-viz
+# Culturally Significant Plants - Data Visualization
 
-3D web visualization of USDA Culturally Significant Plants and their ethnobotanical connections, connected live to Hugging Face datasets (`larawashington/usda-csp-ethnobotany`) and baked Three.js plant renders (`larawashington/csp-plant-renders`).
+Three.js 3D web visualization of [USDA Culturally Significant Plants (CSP)](https://plants.sc.egov.usda.gov/culturally-significant-plants) and their ethnobotanical connections from the [Native American Ethnobotany database](http://naeb.brit.org/).
+
+This pulls the live dataset created from this [CSP relational database project](https://github.com/larawashington/culturally-significant-plants-db), hosted on Hugging Face (`larawashington/usda-csp-ethnobotany`), and uses baked Three.js plant renders from (`larawashington/csp-plant-renders`).
 
 ## Views
-1. **Overview** — All rendered CSP plants arranged in a 3D constellation with a 5-category filter bar (`Drug`, `Food`, `Fiber`, `Dye`, `Other`, plus `All`).
-2. **Plant Focus** — Clicking any plant frames its full-resolution `.glb` specimen, draws curves to connected plants sharing `(tribe, use)`, enables tribe line highlighting, and opens the tabbed Plant Card (`Uses by tribe`, `Plant location`).
+1. **Overview** — All rendered CSP plants arranged in a 3D constellation with a 5-category filters (`Drug`, `Food`, `Fiber`, `Dye`, `Other`, plus `All`).
+2. **Plant Focus** — Clicking any plant frames its full-resolution `.glb` render, draws curves to connected plants sharing `(tribe, use)`, enables tribe line highlighting, and opens the tabbed Plant Card (`Uses by tribe`, `Plant location`).
 
 ## Project Structure
 - `index.html` — Application shell

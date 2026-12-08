@@ -1,6 +1,6 @@
 import { parquetReadObjects } from "hyparquet";
 
-// --- Config ---
+// Config
 
 const HF_DATASET = import.meta.env.VITE_HF_DATASET || "larawashington/usda-csp-ethnobotany";
 const HF_HUB_BASE = "https://huggingface.co/datasets";
@@ -17,7 +17,7 @@ let databasePromise = null;
 let detailsPromise = null;
 const connectionsByPlant = new Map();
 
-// --- Helpers ---
+// Helpers
 
 async function fetchParquet(table, columns) {
   const url = `${HF_HUB_BASE}/${HF_DATASET}/resolve/main/data/${table}.parquet`;
@@ -34,7 +34,7 @@ function formatCommonName(name) {
     .replace(/(^|[\s\-/])([a-z])/g, (_, sep, ch) => sep + ch.toUpperCase());
 }
 
-// --- Fetch Core Database ---
+// Fetch core database
 
 export function fetchDatabase() {
   if (databasePromise) return databasePromise;
@@ -135,7 +135,7 @@ export function fetchDatabase() {
   return databasePromise;
 }
 
-// --- Fetch Details ---
+// Fetch details
 
 export function fetchDetails() {
   if (detailsPromise) return detailsPromise;
@@ -188,7 +188,7 @@ export function fetchDetails() {
   return detailsPromise;
 }
 
-// --- Plant Connections ---
+// Plant connections
 
 export function getPlantConnections(sym, database) {
   if (connectionsByPlant.has(sym)) return connectionsByPlant.get(sym);

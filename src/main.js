@@ -3,7 +3,7 @@ import { USE_CATEGORIES, fetchDatabase, fetchDetails, getPlantConnections } from
 import { PlantScene, loadPlantModel } from "./scene.js";
 import { createUI } from "./ui.js";
 
-// --- State ---
+// State
 
 let database = null;
 let detailsReady = false;
@@ -12,7 +12,7 @@ let selectedSym = null;
 let lineTooltipOpen = false;
 let selectionGen = 0;
 
-// --- Helpers ---
+// Helpers
 
 function swapNodeModel(sym, preferNode, expectedGen = null) {
   const plant = sym ? database?.plantsBySym.get(sym) : null;
@@ -30,7 +30,7 @@ function swapNodeModel(sym, preferNode, expectedGen = null) {
 function formatLineTooltip(info) {
   if (!selectedSym || !info?.pairs) return null;
 
-  const catOrder = new Map(USE_CATEGORIES.map((c, idx) => [c, idx]));
+  const catIdx = (c) => USE_CATEGORIES.indexOf(c) + 1 || 99;
   const byTribe = new Map();
   for (const pair of info.pairs) {
     const tribeName = database.db.tribes.get(pair.tribeId)?.name || `Tribe ${pair.tribeId}`;
@@ -47,9 +47,7 @@ function formatLineTooltip(info) {
       .map(([tribeName, usesMap]) => ({
         tribeName,
         uses: Array.from(usesMap.values()).sort(
-          (a, b) =>
-            (catOrder.get(a.category) ?? 99) - (catOrder.get(b.category) ?? 99) ||
-            a.subcategory.localeCompare(b.subcategory)
+          (a, b) => catIdx(a.category) - catIdx(b.category) || a.subcategory.localeCompare(b.subcategory)
         ),
       })),
     connectedPlant: database.plantsBySym.get(info.b)?.commonName || info.b,
@@ -66,7 +64,16 @@ async function runWithConcurrency(items, limit, worker) {
   await Promise.all(workers);
 }
 
-// --- Scene & UI Wiring ---
+function highlightTribe(tribeId, pinned) {
+  if (!selectedSym) return;
+  if (pinned || lineTooltipOpen) {
+    lineTooltipOpen = false;
+    ui.showLineTooltip(null);
+  }
+  scene.highlightTribeLines(tribeId, { pinned });
+}
+
+// Scene and UI wiring
 
 const scene = new PlantScene(document.getElementById("viewport"), {
   onSelect: (plant) => {
@@ -109,20 +116,8 @@ const ui = createUI({
     const next = !selectedSym && activeCategory === category ? null : category;
     enterOverview(next);
   },
-  onPinTribe: (tribeId) => {
-    if (!selectedSym) return;
-    lineTooltipOpen = false;
-    ui.showLineTooltip(null);
-    scene.highlightTribeLines(tribeId, { pinned: true });
-  },
-  onHoverTribe: (tribeId) => {
-    if (!selectedSym) return;
-    if (lineTooltipOpen) {
-      lineTooltipOpen = false;
-      ui.showLineTooltip(null);
-    }
-    scene.highlightTribeLines(tribeId, { pinned: false });
-  },
+  onPinTribe: (tribeId) => highlightTribe(tribeId, true),
+  onHoverTribe: (tribeId) => highlightTribe(tribeId, false),
   onCloseCard: () => enterOverview(activeCategory),
 });
 
@@ -130,7 +125,7 @@ window.addEventListener("keydown", (event) => {
   if (event.key === "Escape") enterOverview(null);
 });
 
-// --- View Transitions ---
+// View transitions
 
 function enterOverview(category = null) {
   if (!database) return;
@@ -181,7 +176,7 @@ async function enterPlantFocus(sym) {
   }
 }
 
-// --- Startup ---
+// Startup
 
 async function start() {
   try {
